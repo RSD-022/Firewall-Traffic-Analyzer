@@ -30,7 +30,7 @@ This choice matters because several attributes are only known \emph{after} the f
   \end{tabular}
 \end{table}
 
-Because the tool works on completed logs, all eleven attributes are available at prediction time and the \textbf{full feature set is used}. The ablation experiments show that this choice does not hide a leakage problem: removing the \ac{NAT} fields, the totals or the duration changes the cross-validated macro-F1 by less than 0.002. The model therefore does not depend on any single suspicious attribute. Conversely, the ports alone are not enough (macro-F1 0.687), which shows that the traffic measurements carry real information. This analysis is documented in notebook 03 and in \texttt{reports/feature\_availability.csv}.
+Because the tool works on completed logs, all eleven attributes are available at prediction time and the \textbf{full feature set is used}. Ablation results show that the measured CV macro-F1 is relatively insensitive to removing individual groups of features. This does not rule out all leakage or prove causal validity. Several features describe completed flows and may be unavailable before a firewall action. Conversely, the ports alone are not enough (macro-F1 0.687), which shows that the traffic measurements carry real information. This analysis is documented in notebook 03 and in \texttt{reports/feature\_availability.csv}.
 
 \section{Preprocessing}\label{sec:preprocessing}
 \subsection{Deduplication}
@@ -91,8 +91,8 @@ Even after deduplication, several unique records share the same eleven attribute
   \end{tabular}
 \end{table}
 
-\subsection{The test set is used once}
-The test set is set aside immediately and is used only once, after every model has been tuned and the final model has been chosen. All the decisions of the project (preprocessing choices, hyperparameters, model selection) are made by cross-validation on the training set only. This guarantees that the test scores are an unbiased estimate of performance on new flows.
+\subsection{The test set is reserved for final held-out evaluation}
+The test partition was set aside immediately and is intended for held-out evaluation after every model has been tuned and the final model has been chosen. All the decisions of the project (preprocessing choices, hyperparameters, model selection) are made by cross-validation on the training set only. Because results have been inspected during iterative development, we do not claim that the test partition is a pristine external validation set. No subsequent tuning should use test scores as its objective.
 
 \section{Experimental Protocol}\label{sec:protocol}
 \subsection{Compared models}

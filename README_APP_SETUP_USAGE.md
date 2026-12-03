@@ -16,7 +16,7 @@ python --version        # on Linux/macOS you may need: python3 --version
 
 ### Step 1: Download the project
 ```bash
-git clone <https://github.com/RSD-022/Firewall-Traffic-Analyzer.git>
+git clone https://github.com/RSD-022/Firewall-Traffic-Analyzer.git
 cd Firewall-Traffic-Analyzer
 ```
 
@@ -73,11 +73,18 @@ The prediction pages need three files in the `models/` folder:
 
 If not, create them by running these notebooks from top to bottom (JupyterLab or VS Code, using the `.venv` kernel):
 
-1. `notebooks/01_eda_and_cleaning.ipynb`
-2. `notebooks/02_preprocessing_encoding.ipynb` (creates the train and test files)
-3. `notebooks/03_model_training_evaluation.ipynb` (trains the models and exports the three files above)
+1. `notebooks/01_eda_and_cleaning.ipynb` — EDA and data cleaning
+2. `notebooks/02_preprocessing_encoding.ipynb` — creates the train and test split files
+3. `notebooks/03_model_training_evaluation.ipynb` — preliminary benchmark comparing the six classifiers
+4. `notebooks/04_ml_improvement_experiments.ipynb` — optional: rare-class experiments, feature ablation and importance
+5. `notebooks/05_full_tuning_benchmark.ipynb` — GridSearchCV on all six models with ROC/PR curves and significance tests
+6. `notebooks/06_final_model_export.ipynb` — final model selection and export of the trained pipeline, `metadata.json` and `metrics.json`
+7. `notebooks/07_statistical_tests.ipynb` — assumption checks, Kruskal–Wallis, Dunn post-hoc, χ² and Spearman tests
+8. `notebooks/08_performance_benchmark.ipynb` — measured computational performance (latency, throughput, memory)
 
-Notebook 04 (`04_ml_improvement_experiments.ipynb`) is optional and only adds extra analysis.
+Validated XAI setup: `src/explainability.py` provides SHAP explanations (TreeExplainer). Install the SHAP dependency from `requirements.txt` before running explanation-dependent code; see the CI SHAP-enabled job for the validated package versions.
+
+Notebook 06 is the final model export; Notebook 03 is a preliminary benchmark only.
 
 ### Step 6: Start the dashboard
 Run this from the project's main folder:
@@ -191,10 +198,14 @@ Run each notebook **from top to bottom** (Restart & Run All), in this order:
 |---|---|
 | `01_eda_and_cleaning.ipynb` | Exploratory analysis and data cleaning |
 | `02_preprocessing_encoding.ipynb` | Encoding, scaling, and creation of the train and test files |
-| `03_model_training_evaluation.ipynb` | Compares the six classifiers, tunes the best one, evaluates it once on the test set and exports the model |
+| `03_model_training_evaluation.ipynb` | Preliminary benchmark comparing the six classifiers |
 | `04_ml_improvement_experiments.ipynb` | Optional: rare-class analysis, feature ablation and importance |
+| `05_full_tuning_benchmark.ipynb` | GridSearchCV on all six models with ROC/PR curves and significance tests |
+| `06_final_model_export.ipynb` | Final model selection and export of the trained pipeline |
+| `07_statistical_tests.ipynb` | Assumption checks, Kruskal–Wallis, Dunn post-hoc, χ² and Spearman tests |
+| `08_performance_benchmark.ipynb` | Measured computational performance (latency, throughput, memory) |
 
-Notebook 03 needs the files created by Notebook 02. Model training and tuning can take several minutes (the KNN comparison alone takes about 3 minutes).
+Notebook 03 needs the files created by Notebook 02. Model training and tuning can take several minutes. Notebook 06 is the final model export; Notebook 03 is preliminary only.
 
 ### 3. Use the classification functionality
 
