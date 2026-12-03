@@ -137,7 +137,7 @@ CV = mean ± standard deviation of macro-F1 over the 5 folds; test = held-out se
 | KNN | k = 5, Manhattan distance, distance weighting | 0.8478 ± 0.038 | 0.790 | 0.931 | 1 / 11 | 243 |
 | SVM (SVC)¹ | RBF kernel, C = 10, γ = scale | 0.8417 ± 0.052 | 0.790 | 0.996 | 1 / 11 | 13 |
 | Gaussian Naive Bayes | var_smoothing = 1e-5 | 0.7076 ± 0.006 | 0.710 | 0.993 | **11 / 11** | 7.4 |
-| Zero-R (baseline) | majority class (`most_frequent`), fixed | 0.197561 ± 0.000011 | 0.198 | 0.500 | 0 / 11 | 13.0 |
+| Zero-R (baseline) | majority class (`most_frequent`), fixed | 0.197861 ± 0.000011 | 0.198 | 0.500 | 0 / 11 | 13.0 |
 
 ¹ Kernel SVC was tuned on a stratified sample of 12,043 training rows (≤ 4,000 per class, all `reset-both` rows) because its cost grows about quadratically with the number of rows. Kernel study: RBF 0.842 > polynomial 0.836 ≈ linear 0.836.
 
@@ -153,11 +153,11 @@ Main analysis on the 57,170 unique flows (duplicates would violate the independe
 | 4 | χ² of independence + Cramér's V | Are NAT source-port status and destination port associated with the action? | Two categorical variables; Cochran's rule checked; Monte Carlo p-value (999 permutations) when expected counts < 5 | NAT status: χ² = 55,264, df = 3, V = 0.98. Destination port (top 10 + other): χ² = 88,899, df = 30, V = 0.72, Monte Carlo p = 0.001 |
 | 5 | Spearman ρ, BH correction | Which numeric features are redundant? | Skewed, non-normal data → rank correlation instead of Pearson | Volume features are almost collinear (Bytes Received–pkts_received ρ = 0.98, Bytes–Bytes Sent 0.95), which explains their near-zero permutation importance |
 | 6 | Friedman | Do the three best models differ in CV macro-F1? | Non-parametric test for k ≥ 3 models evaluated on the same folds | χ² = 0.93, p = 0.63 → **no significant difference** |
-| 7 | McNemar (exact) | Do Random Forest and Decision Tree make different errors on the test set? | Standard paired test for two classifiers on one test set | 0 discordant flows, p = 1 → identical predictions |
+| 7 | McNemar (exact) | Do Random Forest and Decision Tree make different errors on the test set? | Standard paired test for two classifiers on one test set | 0 discordant flows, p = 1 → no discordant correctness outcomes; no evidence of a difference. |
 
 ### Interpretation and final choice
 
-- Random Forest, KNN and Decision Tree are statistically tied on macro-F1. Following the selection rule fixed before looking at the test set (*among statistically tied models, keep the simplest and fastest*), the **Decision Tree** is deployed: it can be read as firewall-like rules, predicts ~80× faster than the Random Forest, and its scores separate the classes much better than KNN's (ROC-AUC 0.998 vs 0.931).
+- Random Forest, KNN and Decision Tree show no statistically significant difference detected among the top three on macro-F1 (Friedman p = 0.63). Following the selection rule fixed before looking at the test set (*among models with no significant difference, keep the simplest and fastest*), the **Decision Tree** is deployed: it can be read as firewall-like rules, and its scores separate the classes much better than KNN's (ROC-AUC 0.998 vs 0.931).
 - The three large classes are almost perfectly classified (F1 ≥ 0.995). The limit is **`reset-both`**: 10 of its 11 test flows are predicted as `deny`, because both actions block the connection and have nearly identical traffic profiles. Only 43 training examples exist. Naive Bayes recalls all of them but wrongly labels about 31 % of `deny` flows as `reset-both`, a trade-off that is discussed in the report.
 - The most important inputs (permutation importance on the test set) are **Elapsed Time** and **Destination Port**, followed by NAT Destination Port, Packets and Bytes Sent. The first split of the tree separates flows by duration; ports 445, 3389, 22 and 53 then route flows to `drop`, `reset-both`, `deny` and `allow` branches.
 - **Limitations:** NAT ports and elapsed time may only be known after the firewall's decision (feature-availability analysis in `notebooks/03_model_training_evaluation.ipynb` and `reports/feature_availability.csv`); the data come from a single network; historical labels reflect one firewall policy, not ground truth.
