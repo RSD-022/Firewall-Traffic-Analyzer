@@ -131,3 +131,82 @@ def outlier_summary(df: pd.DataFrame, columns: list[str] | None = None) -> pd.Da
             "Count > P99": int((s > p99).sum()),
         })
     return pd.DataFrame(rows)
+from scipy.stats import shapiro, mannwhitneyu
+
+
+def shapiro_by_action(
+    df,
+    feature="Bytes",
+    seed=42,
+):
+    results = []
+
+    df = deduplicate(df)
+
+    for action, group in df.groupby("Action"):
+        values = group[feature].dropna()
+
+        if len(values) < 3 or values.nunique() < 2:
+            continue
+
+        if len(values) > 5000:
+            values = values.sample(
+                5000,
+                random_state=seed,
+            )
+
+        statistic, p_value = shapiro(values)
+
+        results.append({
+            "Action": action,
+            "Feature": feature,
+            "Sample size": len(values),
+            "W": statistic,
+            "p_value": p_value,
+        })
+
+    return pd.DataFrame(results)
+
+
+def mann_whitney_actions(
+    df,
+    action_a="deny",
+    action_b="reset-both",
+    feature="Bytes",
+):
+    df = deduplicate(df)
+
+    a = df.loc[
+        df["Action"] == action_a,
+        feature,
+    ].dropna()
+
+    b = df.loc[
+        df["Action"] == action_b,
+        feature,
+    ].dropna()
+
+    if a.empty or b.empty:
+        raise ValueError(
+            "Both action groups must contain data."
+        )
+
+    u, p = mannwhitneyu(
+        a,
+        b,
+        alternative="two-sided",
+        method="asymptotic",
+    )
+
+    effect = 2 * u / (len(a) * len(b)) - 1
+
+    return {
+        "Group A": action_a,
+        "Group B": action_b,
+        "Feature": feature,
+        "U": float(u),
+        "p_value": float(p),
+        "Rank-biserial correlation": float(effect),
+        "n_A": len(a),
+        "n_B": len(b),
+    }
