@@ -1,0 +1,12 @@
+feature,raw_value,contribution,effect
+Elapsed Time (sec),0.0,0.5125266718766196,towards 'drop'
+Destination Port,445.0,0.2812550189331799,towards 'drop'
+Bytes Sent,66.0,0.0009100186695806007,towards 'drop'
+Source Port,51121.0,-1.8959458792354184e-07,away from 'drop'
+NAT Source Port,0.0,0.0,no effect
+Bytes,66.0,0.0,no effect
+NAT Destination Port,0.0,0.0,no effect
+Bytes Received,0.0,0.0,no effect
+Packets,1.0,0.0,no effect
+pkts_sent,1.0,0.0,no effect
+pkts_received,0.0,0.0,no effect

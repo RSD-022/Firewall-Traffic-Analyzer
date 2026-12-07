@@ -1,0 +1,12 @@
+feature,raw_value,contribution,effect
+Elapsed Time (sec),0.0,0.5167277294351207,towards 'deny'
+Bytes Sent,62.0,0.16651964938718133,towards 'deny'
+Destination Port,57470.0,0.162614788559509,towards 'deny'
+Packets,1.0,0.009209543517028275,towards 'deny'
+pkts_received,0.0,0.004790018104298692,towards 'deny'
+Bytes,62.0,-0.0005140132252801431,away from 'deny'
+Source Port,61078.0,-3.475549601014774e-05,away from 'deny'
+NAT Destination Port,0.0,1.0111259170312339e-05,towards 'deny'
+NAT Source Port,0.0,0.0,no effect
+Bytes Received,0.0,0.0,no effect
+pkts_sent,1.0,0.0,no effect
