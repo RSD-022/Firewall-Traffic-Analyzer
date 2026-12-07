@@ -12,6 +12,19 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from ui_explainability import render_explanation
+from ui_performance import render_performance
+from statistical_tests import (
+    chi_square_nat_source_port,
+    conflicting_label_groups,
+    deduplicate,
+    duplicate_summary,
+    format_p_value,
+    kruskal_bytes_by_action,
+    outlier_summary,
+    shapiro_by_action,
+    mann_whitney_actions,
+)
 
 from inference import (
     DEFAULT_FEATURES,
@@ -26,15 +39,6 @@ from inference import (
     load_trusted_pipeline,
     predict_dataframe,
     validate_features,
-)
-from statistical_tests import (
-    chi_square_nat_source_port,
-    conflicting_label_groups,
-    deduplicate,
-    duplicate_summary,
-    format_p_value,
-    kruskal_bytes_by_action,
-    outlier_summary,
 )
 from visualization import (
     ACTION_COLORS,
@@ -452,8 +456,8 @@ elif page == "Traffic Analytics":
 # ===================================================================
 elif page == "Statistics":
     section_heading("Statistical Tests",
-                    "Kruskal-Wallis and Chi-square tests on the full dataset, "
-                    "shown for original and deduplicated data.")
+                    "Kruskal-Wallis and Chi-square on original and deduplicated data; "
+                    "Shapiro-Wilk and Mann-Whitney on deduplicated data.")
     df = load_data()
     if df is None:
         st.info("Add data/raw/log2.csv to enable statistical tests.")
@@ -551,6 +555,21 @@ elif page == "Statistics":
             "establish causal direction. No model performance claims are made here.",
             icon="⚠️",
         )
+
+        # --- Shapiro-Wilk ---
+        st.divider()
+        st.subheader("c) Shapiro-Wilk normality test")
+        st.caption("Deduplicated data; up to 5,000 observations per action, seed 42.")
+        st.dataframe(shapiro_by_action(df), hide_index=True)
+        st.caption("Small p-values indicate evidence against normality; they do not measure the size of the departure.")
+
+        # --- Mann-Whitney U ---
+        st.divider()
+        st.subheader("d) Mann-Whitney U test")
+        st.caption("Exploratory comparison of Bytes for deny and reset-both, on deduplicated data.")
+        result = mann_whitney_actions(df)
+        st.dataframe(pd.DataFrame([result]), hide_index=True)
+        st.caption("Rank-biserial correlation describes direction and magnitude of the rank difference. Association is not causation.")
 
 
 # ===================================================================
@@ -699,6 +718,7 @@ elif page == "Manual Prediction":
                     f"(Sent + Received), Packets = {entries.get('Packets')} "
                     "(sent + received).")
                 st.caption("This is a model prediction, not a rule enforced by a real firewall.")
+                render_explanation(model, X_val, features, MODEL_FILE)
             except ValueError as exc:
                 st.error(f"Input rejected: {exc}")
             except Exception as exc:
@@ -948,6 +968,7 @@ elif page == "Model Performance":
         except (OSError, ValueError, json.JSONDecodeError) as exc:
             st.error(f"Unable to load evaluation metrics: {exc}")
 
+    render_performance(ROOT, MODEL_FILE)
 
 # ===================================================================
 # PAGE: About & FAQ
