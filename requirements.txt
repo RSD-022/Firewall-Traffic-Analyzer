@@ -124,3 +124,4 @@ websocket-client==1.9.2
 websockets==17.4
 widgetsnbextension==4.0.16
 pytest==9.2.0
+shap==0.54.1

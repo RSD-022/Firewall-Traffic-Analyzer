@@ -1,0 +1,26 @@
+{
+  "model": "Decision Tree",
+  "model_sha256": "494dc4cc5351ca44dc0e56c728a77ac332e760b32b04d33342869847bb2a7132",
+  "dataset_sha256": "dd3f937ca0bf03e636e2ce566520b05258e4141208f37038e378dd745423ca09",
+  "test_rows": 11434,
+  "validation_rows": 311,
+  "validation_class_counts": {
+    "allow": 100,
+    "deny": 100,
+    "drop": 100,
+    "reset-both": 11
+  },
+  "global_sample_rows": 500,
+  "random_seed": 42,
+  "tolerance": 1e-06,
+  "maximum_additivity_error": 3.3306690738754696e-16,
+  "python": "3.14.4 (main, Aug 20 2026, 10:41:58) [GCC 15.2.0]",
+  "shap": "0.54.1",
+  "numpy": "2.5.4",
+  "pandas": "3.1.0",
+  "sklearn": "1.9.1",
+  "output_scale": "probability",
+  "validation_passed": true,
+  "scope": "Descriptive explanations of a fixed model on historical firewall flow records. No training or hyperparameter selection.",
+  "limitations": "Aggregated encoded-feature contributions are not causal explanations. Model scores are not calibrated probabilities of correctness."
+}

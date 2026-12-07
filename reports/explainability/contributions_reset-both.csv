@@ -1,0 +1,12 @@
+feature,raw_value,contribution,effect
+Destination Port,3389.0,0.49481449555778384,towards 'reset-both'
+Packets,4.0,0.31496512479050404,towards 'reset-both'
+Elapsed Time (sec),0.0,0.18930374391143476,towards 'reset-both'
+Bytes,293.0,-0.00035253125838129173,away from 'reset-both'
+NAT Destination Port,3389.0,0.00030616731300878554,towards 'reset-both'
+Source Port,19626.0,1.4497187734001815e-05,towards 'reset-both'
+Bytes Sent,223.0,8.324082663106026e-06,towards 'reset-both'
+NAT Source Port,19626.0,0.0,no effect
+Bytes Received,70.0,0.0,no effect
+pkts_sent,3.0,0.0,no effect
+pkts_received,1.0,0.0,no effect

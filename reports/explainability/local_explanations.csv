@@ -1,0 +1,6 @@
+case,test_row_position,actual_action,predicted_action,explained_class,base_value,model_score,reconstructed_score,additivity_error
+allow,0,allow,allow,allow,0.6548670631450061,1.0,1.0,0.0
+deny,31,deny,deny,deny,0.14067692845898197,1.0,1.0000000000000002,2.220446049250313e-16
+drop,32,drop,drop,drop,0.20351582998075915,0.9982073498655513,0.9982073498655513,0.0
+reset-both,6886,reset-both,reset-both,reset-both,0.000940178415252755,1.0,0.9999999999999999,1.1102230246251565e-16
+reset_both_misclassified,48,reset-both,deny,deny,0.14067692845898197,0.8461538461538461,0.846153846153846,1.1102230246251565e-16
