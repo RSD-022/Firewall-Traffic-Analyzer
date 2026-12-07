@@ -1,0 +1,20 @@
+{
+  "python": "3.14.4",
+  "sklearn": "1.9.1",
+  "optuna": "5.1.0",
+  "xgboost": "3.4.1",
+  "numpy": "2.5.4",
+  "pandas": "3.1.0",
+  "seed": 42,
+  "train_rows": 45736,
+  "folds": 5,
+  "trials_requested": 15,
+  "timeout_seconds_per_study": 600,
+  "estimator_jobs": 2,
+  "hashes": {
+    "data/processed/train.csv": "bc4e28903e382178a6c1abe7a038f8a33f98227e172d3ba377a803c6706cee55",
+    "models/metadata.json": "0378961a1612bbe79da51e50a28420f3c7c2b4d31016dc735e17d5882e7e8ba0",
+    "models/firewall_pipeline.joblib": "494dc4cc5351ca44dc0e56c728a77ac332e760b32b04d33342869847bb2a7132"
+  },
+  "scope": "Training-only CV; optimized CV scores are selection estimates, not independent test scores."
+}

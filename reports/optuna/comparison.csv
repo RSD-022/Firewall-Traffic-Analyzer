@@ -1,0 +1,4 @@
+model,cv_macro_f1,cv_macro_f1_std,cv_balanced_accuracy,cv_rare_recall,cv_rare_precision,elapsed_seconds,completed_trials,best_params
+decision_tree_reference,0.8478123081920866,0.03785467050563299,0.8138371394455932,0.2611111111111112,1.0,1.0001942670000972,0,"{""ccp_alpha"": 0.0, ""class_weight"": null, ""criterion"": ""gini"", ""max_depth"": 20, ""min_samples_leaf"": 1}"
+random_forest_optuna,0.8479396095072499,0.03778283328466011,0.8139704444729287,0.2611111111111112,1.0,156.37521580800012,15,"{""n_estimators"": 50, ""max_depth"": 10, ""min_samples_leaf"": 1, ""max_features"": ""sqrt"", ""class_weight"": null}"
+xgboost_optuna,0.8479301757358975,0.037759433504903885,0.8139399114695038,0.2611111111111112,1.0,146.4128682860005,15,"{""n_estimators"": 100, ""max_depth"": 8, ""learning_rate"": 0.14518497439122724, ""min_child_weight"": 1.0401663679887312, ""subsample"": 0.7468055921327309, ""colsample_bytree"": 0.7467983561008608, ""reg_lambda"": 0.014936568554617643}"
