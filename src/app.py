@@ -14,13 +14,21 @@ import plotly.graph_objects as go
 import streamlit as st
 from ui_explainability import render_explanation
 from ui_performance import render_performance
-from ui_optimization import render_optimization_dashboard
+from ui_optimization import (
+    render_optimization_dashboard,
+    verify_experiment_artifacts,
+)
 from ui_shap_extras import (
+    BATCH_STATE_KEY,
+    batch_state_is_current,
+    clear_batch_state,
     remember_batch_prediction,
     render_batch_explanation,
     render_global_importance,
     upload_digest,
 )
+
+from explainability import model_fingerprint
 from statistical_tests import (
     chi_square_nat_source_port,
     conflicting_label_groups,
@@ -747,83 +755,196 @@ elif page == "Manual Prediction":
 # PAGE: Batch Prediction
 # ===================================================================
 elif page == "Batch Prediction":
-    section_heading("Batch Prediction",
-                    "Upload firewall records as CSV and export predicted actions.")
-    st.caption("The CSV must contain all training input columns. "
-               "The Action column is optional and is never used as input.")
+    section_heading(
+        "Batch Prediction",
+        "Upload firewall records as CSV and export predicted actions."
+    )
+
+    st.caption(
+        "The CSV must contain all training input columns. "
+        "The Action column is optional and is never used as input."
+    )
+
     st.code(",".join(features), language="text")
 
-    # Template download
     template_csv = ",".join(features) + "\n"
-    st.download_button("Download header-only CSV template",
-                       data=template_csv.encode("utf-8"),
-                       file_name="firewall_template.csv",
-                       mime="text/csv")
 
-    uploaded = st.file_uploader("Choose a traffic CSV", type=["csv"])
-    if uploaded is not None:
+    st.download_button(
+        "Download header-only CSV template",
+        data=template_csv.encode("utf-8"),
+        file_name="firewall_template.csv",
+        mime="text/csv",
+    )
+
+    uploaded = st.file_uploader(
+        "Choose a traffic CSV",
+        type=["csv"],
+    )
+
+    if uploaded is None:
+        clear_batch_state(st.session_state)
+
+    else:
         try:
             df = safe_upload(uploaded)
+            upload_id = upload_digest(uploaded.getvalue())
+
             st.write(f"Loaded **{len(df):,}** rows")
             st.dataframe(df.head(10), hide_index=True)
 
-            # Consistency warnings
-            for w in check_consistency_warnings(df):
-                st.warning(w)
+            for warning in check_consistency_warnings(df):
+                st.warning(warning)
 
             if not MODEL_FILE.is_file():
-                st.warning("No trained pipeline was exported yet. "
-                           "CSV upload works, but predictions are disabled.")
-            elif st.button("Run batch prediction", type="primary"):
+                clear_batch_state(st.session_state)
+                st.warning("No trained pipeline found.")
+
+            else:
                 model = selected_model()
-                output = predict_dataframe(model, df, features)
-                remember_batch_prediction(upload_digest(uploaded.getvalue()), df, output,
-                                          MODEL_FILE, features)
-                st.success(f"Predicted actions for {len(output):,} records.")
-                st.dataframe(output.head(50), hide_index=True)
-                st.caption("The score column is an uncalibrated model score "
-                           "(for a decision tree, the class share in the reached "
-                           "leaf), not a probability that the prediction is correct.")
+                fingerprint = model_fingerprint(MODEL_FILE)
 
-                st.subheader("Predicted action distribution")
-                pred_counts = output["Predicted Action"].value_counts()
-                colors = [ACTION_COLORS.get(a.lower(), "#888") for a in pred_counts.index]
-                fig = go.Figure(go.Bar(
-                    x=pred_counts.index, y=pred_counts.values,
-                    marker_color=colors,
-                ))
-                fig.update_layout(title="Predicted actions", height=400,
-                                  xaxis_title="Action", yaxis_title="Count")
-                fig.update_layout(template="fw_dark")
-                st.plotly_chart(fig, key="bp_pred_dist")
+                state = st.session_state.get(BATCH_STATE_KEY)
 
-                # If uploaded CSV has an Action column, show observed vs predicted
-                if "Action" in df.columns:
-                    st.subheader("Observed vs predicted counts")
-                    obs = df["Action"].value_counts().rename("Observed")
-                    pred_c = output["Predicted Action"].value_counts().rename("Predicted")
-                    comparison = pd.concat([obs, pred_c], axis=1).fillna(0).astype(int)
-                    st.dataframe(comparison)
-                    st.caption("⚠️ This comparison is **NOT** a held-out evaluation "
-                               "if these rows were used for training the model.")
+                # Invalidate results from an old upload or model
+                if not batch_state_is_current(
+                    state,
+                    upload_id,
+                    fingerprint,
+                    features,
+                ):
+                    clear_batch_state(st.session_state)
 
-                st.download_button(
-                    "Download predictions CSV",
-                    data=output.to_csv(index=False).encode("utf-8"),
-                    file_name="firewall_predictions.csv", mime="text/csv",
-                )
-                st.caption("Prediction columns are model outputs; "
-                           "uploaded observed labels, if any, remain distinct.")
+                # Compute predictions only when requested
+                if st.button(
+                    "Run batch prediction",
+                    type="primary",
+                ):
+                    clear_batch_state(st.session_state)
 
-            # Opt-in SHAP explanation of one selected record (kept in session_state)
-            if MODEL_FILE.is_file():
-                render_batch_explanation(selected_model(), MODEL_FILE, features,
-                                         upload_digest(uploaded.getvalue()))
-        except (ValueError, pd.errors.ParserError, UnicodeDecodeError) as exc:
+                    output = predict_dataframe(
+                        model,
+                        df,
+                        features,
+                    )
+
+                    remember_batch_prediction(
+                        upload_id,
+                        df,
+                        output,
+                        MODEL_FILE,
+                        features,
+                    )
+
+                # Persistent results
+                state = st.session_state.get(BATCH_STATE_KEY)
+
+                if state is not None:
+
+                    output = state["output"]
+
+                    st.success(
+                        f"Predicted actions for {len(output):,} records."
+                    )
+
+                    st.dataframe(
+                        output.head(50),
+                        hide_index=True,
+                    )
+
+                    st.caption(
+                        "Model scores are uncalibrated "
+                        "Decision Tree leaf class proportions."
+                    )
+
+                    st.subheader("Predicted action distribution")
+
+                    pred_counts = (
+                        output["Predicted Action"].value_counts()
+                    )
+
+                    colors = [
+                        ACTION_COLORS.get(a.lower(), "#888")
+                        for a in pred_counts.index
+                    ]
+
+                    fig = go.Figure(
+                        go.Bar(
+                            x=pred_counts.index,
+                            y=pred_counts.values,
+                            marker_color=colors,
+                        )
+                    )
+
+                    fig.update_layout(
+                        title="Predicted actions",
+                        height=400,
+                        xaxis_title="Action",
+                        yaxis_title="Count",
+                        template="fw_dark",
+                    )
+
+                    st.plotly_chart(fig, key="bp_pred_dist")
+
+                    if state["observed"] is not None:
+
+                        st.subheader(
+                            "Observed vs predicted counts"
+                        )
+
+                        observed = (
+                            state["observed"]
+                            .value_counts()
+                            .rename("Observed")
+                        )
+
+                        predicted = pred_counts.rename("Predicted")
+
+                        comparison = pd.concat(
+                            [observed, predicted],
+                            axis=1,
+                        ).fillna(0).astype(int)
+
+                        st.dataframe(comparison)
+
+                        st.caption(
+                            "This is not necessarily a "
+                            "held-out evaluation."
+                        )
+
+                    st.download_button(
+                        "Download predictions CSV",
+                        data=output.to_csv(
+                            index=False
+                        ).encode("utf-8"),
+                        file_name="firewall_predictions.csv",
+                        mime="text/csv",
+                    )
+
+                    st.caption(
+                        "Observed labels remain distinct "
+                        "from predicted actions."
+                    )
+
+                    st.divider()
+
+                    render_batch_explanation(
+                        model,
+                        MODEL_FILE,
+                        features,
+                        upload_id,
+                    )
+
+        except (
+            ValueError,
+            pd.errors.ParserError,
+            UnicodeDecodeError,
+        ) as exc:
+            clear_batch_state(st.session_state)
             st.error(f"Invalid CSV: {exc}")
-        except Exception as exc:
-            st.error(f"Prediction failed. Verify the exported pipeline and schema: {exc}")
 
+        except Exception as exc:
+            clear_batch_state(st.session_state)
+            st.error(f"Prediction failed: {exc}")
 
 # ===================================================================
 # PAGE: Model Performance
@@ -985,7 +1106,26 @@ elif page == "Model Performance":
     render_performance(ROOT, MODEL_FILE)
     render_global_importance(selected_model(), MODEL_FILE, features,
                              ROOT / "data" / "processed" / "test.csv")
-    render_optimization_dashboard(ROOT / "reports" / "optuna")
+    opt_dir = ROOT / "reports" / "optuna"
+
+    try:
+        if (
+            not _using_test_artifacts
+            and verify_experiment_artifacts(opt_dir, ROOT)
+        ):
+            render_optimization_dashboard(opt_dir)
+
+        else:
+            st.warning(
+                "Optuna results do not match the current "
+                "model or training artifacts."
+            )
+
+    except (OSError, ValueError, KeyError):
+        st.warning(
+            "Optuna artifact provenance could not be verified."
+        )
+
 
 # ===================================================================
 # PAGE: About & FAQ
