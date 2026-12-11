@@ -1,0 +1,90 @@
+name: Optuna and XGBoost Smoke Test
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/optuna_experiments.py"
+      - "src/preprocessing.py"
+      - "requirements*.txt"
+      - ".github/workflows/optuna-smoke.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  optimization-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-optuna.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements-optuna.txt
+
+      - name: Check dependencies
+        run: python -m pip check
+
+      - name: Run optimization smoke test
+        run: |
+          python -m src.optuna_experiments \
+            --trials 1 \
+            --timeout 120 \
+            --output "$RUNNER_TEMP/optuna-smoke"
+
+      - name: Verify generated results
+        run: |
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import pandas as pd
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "optuna-smoke"
+
+          required = [
+              "comparison.csv",
+              "best_fold_scores.csv",
+              "environment.json",
+              "random_forest_trials.csv",
+              "xgboost_trials.csv",
+          ]
+
+          for name in required:
+              assert (root / name).is_file(), name
+
+          df = pd.read_csv(root / "comparison.csv")
+
+          assert set(df["model"]) == {
+              "decision_tree_reference",
+              "random_forest_optuna",
+              "xgboost_optuna",
+          }
+
+          assert df["cv_macro_f1"].between(0, 1).all()
+
+          tuned = df[df["model"] != "decision_tree_reference"]
+          assert tuned["completed_trials"].eq(1).all()
+
+          print("Optuna smoke test successful.")
+          PY
+
+      - name: Verify tracked artifacts unchanged
+        run: |
+          git diff --exit-code -- models/ data/ reports/optuna/
