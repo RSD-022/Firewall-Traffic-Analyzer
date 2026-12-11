@@ -14,6 +14,13 @@ import plotly.graph_objects as go
 import streamlit as st
 from ui_explainability import render_explanation
 from ui_performance import render_performance
+from ui_optimization import render_optimization_dashboard
+from ui_shap_extras import (
+    remember_batch_prediction,
+    render_batch_explanation,
+    render_global_importance,
+    upload_digest,
+)
 from statistical_tests import (
     chi_square_nat_source_port,
     conflicting_label_groups,
@@ -770,6 +777,8 @@ elif page == "Batch Prediction":
             elif st.button("Run batch prediction", type="primary"):
                 model = selected_model()
                 output = predict_dataframe(model, df, features)
+                remember_batch_prediction(upload_digest(uploaded.getvalue()), df, output,
+                                          MODEL_FILE, features)
                 st.success(f"Predicted actions for {len(output):,} records.")
                 st.dataframe(output.head(50), hide_index=True)
                 st.caption("The score column is an uncalibrated model score "
@@ -805,6 +814,11 @@ elif page == "Batch Prediction":
                 )
                 st.caption("Prediction columns are model outputs; "
                            "uploaded observed labels, if any, remain distinct.")
+
+            # Opt-in SHAP explanation of one selected record (kept in session_state)
+            if MODEL_FILE.is_file():
+                render_batch_explanation(selected_model(), MODEL_FILE, features,
+                                         upload_digest(uploaded.getvalue()))
         except (ValueError, pd.errors.ParserError, UnicodeDecodeError) as exc:
             st.error(f"Invalid CSV: {exc}")
         except Exception as exc:
@@ -969,6 +983,9 @@ elif page == "Model Performance":
             st.error(f"Unable to load evaluation metrics: {exc}")
 
     render_performance(ROOT, MODEL_FILE)
+    render_global_importance(selected_model(), MODEL_FILE, features,
+                             ROOT / "data" / "processed" / "test.csv")
+    render_optimization_dashboard(ROOT / "reports" / "optuna")
 
 # ===================================================================
 # PAGE: About & FAQ
