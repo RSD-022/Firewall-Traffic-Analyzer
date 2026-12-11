@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import hashlib
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -222,3 +223,39 @@ def _render(data: dict) -> None:
     with st.expander("Search environment"):
         st.dataframe(environment_table(env), hide_index=True)
         st.caption(str(env["scope"]))
+
+def verify_experiment_artifacts(opt_dir, root):
+
+    opt_dir = Path(opt_dir)
+    root = Path(root)
+
+    environment = json.loads(
+        (opt_dir / "environment.json").read_text(
+            encoding="utf-8"
+        )
+    )
+
+    hashes = environment["hashes"]
+
+    required = (
+        "data/processed/train.csv",
+        "models/metadata.json",
+        "models/firewall_pipeline.joblib",
+    )
+
+    for relative_path in required:
+
+        expected = hashes.get(relative_path)
+        path = root / relative_path
+
+        if expected is None or not path.is_file():
+            return False
+
+        actual = hashlib.sha256(
+            path.read_bytes()
+        ).hexdigest()
+
+        if actual != expected:
+            return False
+
+    return True
