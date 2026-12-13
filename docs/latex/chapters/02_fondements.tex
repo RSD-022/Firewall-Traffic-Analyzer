@@ -230,7 +230,37 @@ In this project, Random Forest is included to evaluate the benefits of ensemble 
 
 Overall, Decision Trees and Random Forests provide complementary approaches to the classification problem. The former offers a relatively interpretable representation of decision rules, whereas the latter combines multiple randomized trees to improve predictive robustness. Their comparison helps determine whether the increased complexity of an ensemble model provides meaningful benefits over an individual tree.
 
+\subsection{Extreme Gradient Boosting (XGBoost)}
 
+Gradient boosting is a sequential ensemble method that builds a strong classifier from many weak learners, usually shallow regression trees. Unlike a Random Forest, which grows trees independently and averages them, boosting adds one tree at a time so that each new tree corrects the errors of the current ensemble~\cite{hastie2009elements}. For an input $\mathbf{x}_i$ and $K$ trees, the prediction is additive:
+\begin{equation}
+  \hat{y}_i = \sum_{k=1}^{K} f_k(\mathbf{x}_i), \qquad f_k \in \mathcal{F},
+  \label{eq:boosting-additive}
+\end{equation}
+where $\mathcal{F}$ is the space of regression trees. At step $k$, the new tree $f_k$ is fitted to the negative gradient of the loss, which is why the method is called gradient boosting.
+
+XGBoost~\cite{chen2016xgboost} is a scalable implementation that adds an explicit regularisation term and uses a second-order approximation of the loss. Its objective at step $k$ is:
+\begin{equation}
+  \mathcal{L}^{(k)} =
+  \sum_{i=1}^{n} l\left(y_i, \hat{y}_i^{(k-1)} + f_k(\mathbf{x}_i)\right)
+  + \sum_{j=1}^{k}\Omega(f_j),
+  \qquad
+  \Omega(f) = \gamma T + \frac{1}{2}\lambda\|\mathbf{w}\|^2,
+  \label{eq:xgboost-objective}
+\end{equation}
+where $T$ is the number of leaves, $\mathbf{w}$ the leaf weights, $\gamma$ the penalty per leaf and $\lambda$ the $L_2$ penalty on the weights. Approximating the loss by a second-order Taylor expansion and removing constants gives, for a candidate split into a left and a right child:
+\begin{equation}
+  \text{Gain} =
+  \frac{1}{2}\left[
+  \frac{G_L^2}{H_L+\lambda}
+  + \frac{G_R^2}{H_R+\lambda}
+  - \frac{(G_L+G_R)^2}{H_L+H_R+\lambda}
+  \right] - \gamma,
+  \label{eq:xgboost-gain}
+\end{equation}
+where $G$ and $H$ are the sums of first and second derivatives of the loss in a child. A split is kept only when the gain is positive, so $\gamma$ acts as a pre-pruning threshold. This formulation explains the main hyperparameters explored in this project: the number of trees (\texttt{n\_estimators}), the maximum depth, the learning rate that shrinks each tree's contribution, the minimum child weight, the row and column subsampling rates, and the regularisation $\lambda$.
+
+XGBoost is included as an additional ensemble benchmark. It is trained with the \texttt{hist} tree method, the \texttt{multi:softprob} objective for the four classes, a random seed of 42 and two parallel jobs, on the same grouped folds and preprocessed feature matrix as the other models. Its main advantages are strong predictive performance on tabular data, built-in regularisation and efficient histogram-based splitting; its main drawbacks are a larger hyperparameter space and a lower interpretability than a single Decision Tree.
 
 \subsection{Naive Bayes}
 
@@ -335,6 +365,50 @@ The RBF kernel uses $\gamma$ to control the influence of individual training obs
 SVMs were selected because they can construct effective decision boundaries in high-dimensional feature spaces and provide a different modelling approach from the other classifiers. This is particularly relevant after the categorical port attributes have been one-hot encoded and the numerical attributes standardised. The project investigates linear, radial basis function (RBF), and polynomial kernels. The regularisation parameter $C$ is tuned for all three; $\gamma$ is explored for the RBF kernel, while the polynomial degree is varied for the polynomial kernel.
 
 SVM training can be computationally expensive on large datasets, especially when non-linear kernels are used. Consequently, the SVM grid search is performed on a stratified sample of 12,043 training observations, while the other classifiers use the complete training set. This difference in experimental conditions must be considered when interpreting the comparative results. The theoretical basis of SVMs was introduced by Cortes and Vapnik~\cite{cortes1995support}.
+
+\section{Explainable Artificial Intelligence with SHAP}
+
+A predictive model that cannot be inspected is difficult to trust in a security context. \ac{XAI} methods attribute a prediction to its input features. \ac{SHAP}~\cite{lundberg2017shap} is a unified attribution method grounded in cooperative game theory. The input features are treated as players that cooperate to produce the model output, and each feature receives its average marginal contribution over all possible coalitions. For a model $f$, a record $\mathbf{x}$ and a subset $S \subseteq F$ of the $|F|$ features, the Shapley value of feature $j$ is:
+\begin{equation}
+  \phi_j(f,\mathbf{x}) =
+  \sum_{S \subseteq F\setminus\{j\}}
+  \frac{|S|!\,(|F|-|S|-1)!}{|F|!}
+  \left[
+    f_{S\cup\{j\}}(\mathbf{x}_{S\cup\{j\}})
+    - f_S(\mathbf{x}_S)
+  \right],
+  \label{eq:shapley}
+\end{equation}
+where $f_S$ is the model restricted to the features in $S$ and the missing features are marginalised over a background distribution. Three properties follow from this definition: \emph{local accuracy}, meaning that the contributions reconstruct the model output,
+\begin{equation}
+  f(\mathbf{x}) = \phi_0 + \sum_{j=1}^{|F|}\phi_j(f,\mathbf{x}),
+  \label{eq:shap-additivity}
+\end{equation}
+where $\phi_0$ is the base value (the mean output over the background data); \emph{missingness}, meaning that a feature that is absent receives no attribution; and \emph{consistency}, meaning that a feature whose marginal contribution increases never receives a smaller value.
+
+Exact Shapley values require an exponential number of coalitions. TreeSHAP~\cite{lundberg2020tree} computes them exactly for tree ensembles in polynomial time by exploiting the tree structure, which makes the method practical for the deployed Decision Tree and for the Random Forest and XGBoost alternatives. In this project, the explanation is computed on the model's probability output for a chosen class, so that Equation~\ref{eq:shap-additivity} holds on the class score rather than on a log-odds scale. The same engine provides local explanations (waterfall and force plots, feature-contribution tables) and a global importance measure, the mean absolute contribution $\frac{1}{n}\sum_{i=1}^{n}|\phi_j(\mathbf{x}_i)|$ over a sample of records.
+
+SHAP values explain \emph{how the model computes its output}, not why the event occurred. When features are strongly correlated, as are the byte and packet totals in this dataset, their contributions are shared arbitrarily between the redundant columns. The method is therefore descriptive and must not be presented as a causal analysis or as a security verdict.
+
+\section{Hyperparameter Optimisation with Optuna}
+
+The performance of a classifier depends on its hyperparameters, and an exhaustive grid search becomes expensive when the number of dimensions grows. Hyperparameter optimisation can be written as the problem of finding
+\begin{equation}
+  \boldsymbol{\lambda}^{\star} =
+  \underset{\boldsymbol{\lambda}\in\Lambda}{\arg\max}\;
+  \mathbb{E}_{(X,y)\sim\mathcal{D}}\left[\mathcal{S}\left(f_{\boldsymbol{\lambda}}, X, y\right)\right],
+  \label{eq:hpo-objective}
+\end{equation}
+where $\Lambda$ is the search space, $f_{\boldsymbol{\lambda}}$ the model configured by $\boldsymbol{\lambda}$ and $\mathcal{S}$ the validation score, here the macro-F1 on grouped folds. Because each evaluation is costly and noisy, the search should concentrate on promising regions rather than enumerate the space.
+
+Optuna~\cite{akiba2019optuna} is a framework for this problem. Its default sampler is the \ac{TPE}, a Bayesian method that models the objective indirectly. TPE splits the observed trials into a good group and a bad group according to a quantile $\gamma$ of the objective, fits one kernel density estimator $l(\boldsymbol{\lambda})$ to the good group and another $g(\boldsymbol{\lambda})$ to the bad group, and selects the next configuration that maximises the ratio
+\begin{equation}
+  \frac{l(\boldsymbol{\lambda})}{g(\boldsymbol{\lambda})},
+  \label{eq:tpe-ratio}
+\end{equation}
+which is equivalent to maximising the expected improvement of the objective. The search therefore combines wide exploration at the beginning (with a number of random startup trials) with exploitation of the regions that produced good scores. Optuna also supports pruning, which stops unpromising trials early; in this project the studies are short and time-boxed, so pruning is not used and the trial budget is controlled by a maximum number of trials and a wall-clock timeout.
+
+In this project, Optuna is used as a \emph{training-only} experiment: each trial is scored by the same five grouped cross-validation folds, the held-out test set is never used, and the search outputs are stored with the SHA-256 fingerprints of the input artifacts and the software versions. The best cross-validated score of a small study is a selection estimate and is optimistically biased; it is not an independent generalisation estimate and does not replace the pre-registered model-selection rule.
 
 \section{Model Evaluation}
 
@@ -649,8 +723,8 @@ An important distinction must nevertheless be maintained: the project analyses c
 
 \section{Conclusion}
 
-This chapter presented the theoretical foundations required to understand the classification methods and evaluation procedures used in the Intelligent Firewall Traffic Analyzer project. It introduced the supervised learning algorithms, including Naive Bayes and Support Vector Machines, and explained the metrics used to compare their predictive performance. Particular attention was given to macro-F1 and balanced accuracy because the firewall dataset contains a highly imbalanced distribution of action classes.
+This chapter presented the theoretical foundations required to understand the classification methods and evaluation procedures used in the Intelligent Firewall Traffic Analyzer project. It introduced the supervised learning algorithms, including Naive Bayes, Support Vector Machines and the XGBoost gradient-boosting ensemble, and explained the metrics used to compare their predictive performance. Particular attention was given to macro-F1 and balanced accuracy because the firewall dataset contains a highly imbalanced distribution of action classes.
 
-The chapter also described the principles of grouped cross-validation and hyperparameter tuning, which provide a structured basis for comparing classifiers while limiting evaluation bias. Finally, the statistical methods and data-related challenges were discussed, including class imbalance, duplicate observations, conflicting labels, and potential data leakage.
+The chapter also described the principles of grouped cross-validation and hyperparameter tuning, and introduced the two additional techniques used in the final experiments: SHAP, which attributes a prediction to its input features, and Optuna's Tree-structured Parzen Estimator, which replaces exhaustive grid search by a Bayesian search. Finally, the statistical methods and data-related challenges were discussed, including class imbalance, duplicate observations, conflicting labels, and potential data leakage.
 
 These concepts establish the theoretical basis for the experimental work. The following chapter examines the UCI Internet Firewall Data dataset in detail, presents its attributes and class distribution, evaluates its data quality, and investigates the statistical relationships between traffic characteristics and firewall actions. This analysis provides the empirical foundation for the methodology developed in Chapter~\ref{chap:methodologie}.

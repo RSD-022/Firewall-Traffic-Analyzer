@@ -4,11 +4,11 @@
 
 This chapter presents the experimental evaluation of the proposed firewall-traffic classification system. The objective is to determine whether the selected machine-learning models can predict the action recorded for a network flow and to assess how reliably they perform across the four target classes: \texttt{allow}, \texttt{deny}, \texttt{drop} and \texttt{reset-both}. The experiments follow the protocol defined in Chapter~\ref{chap:methodologie}: model selection is carried out using five-fold group-aware cross-validation on the training set, while the held-out test set is reserved for the final evaluation.
 
-The analysis gives particular attention to macro-averaged metrics because of the severe class imbalance. The cross-validation macro-F1 is reported as the principal model-selection result, while the held-out test metrics provide a final evaluation. Class-wise recall, confusion matrices and precision--recall behaviour are also examined, especially for the rare \texttt{reset-both} class, whose test support is only eleven records. Additional experiments examine the effect of removing potentially problematic or redundant features. The chapter concludes by discussing what the results demonstrate, the limits of their interpretation and the conditions required before considering deployment in another network environment.
+The analysis gives particular attention to macro-averaged metrics because of the severe class imbalance. The cross-validation macro-F1 is reported as the principal model-selection result, while the held-out test metrics provide a final evaluation. Class-wise recall, confusion matrices and precision--recall behaviour are also examined, especially for the rare \texttt{reset-both} class, whose test support is only eleven records. Additional experiments examine the effect of removing potentially problematic or redundant features. Three further sections extend the analysis beyond accuracy: the deployed model is explained with SHAP, two ensemble alternatives are re-optimised with a Bayesian search, and the computational cost of the deployed pipeline is measured on completed log records. The chapter concludes by discussing what the results demonstrate, the limits of their interpretation and the conditions required before considering deployment in another network environment.
 
 \section{Experimental Environment}\label{sec:experimental-environment}
 
-The experiments were implemented in Python using the Scikit-learn machine-learning framework. Data manipulation and numerical processing rely on the Python scientific-computing ecosystem, while the exported pipeline and its evaluation artifacts are stored in the project repository. The environment information available in \texttt{reports/prediction\_latency.csv} is summarised in Table~\ref{tab:experimental-environment}.
+The experiments were implemented in Python using the Scikit-learn machine-learning framework. Data manipulation and numerical processing rely on the Python scientific-computing ecosystem, while the exported pipeline and its evaluation artifacts are stored in the project repository. The environment information recorded in \texttt{reports/performance/environment.json} and \texttt{reports/optuna/environment.json} is summarised in Table~\ref{tab:experimental-environment}.
 
 \begin{table}[htbp]
   \centering
@@ -25,9 +25,9 @@ The experiments were implemented in Python using the Scikit-learn machine-learni
     \hline
     Processor architecture & x86\_64 \\
     \hline
-    CPU model and number of cores & i7-8565U - 4 cores / 8 threads \\
+    CPU model and number of cores & i7-8565U - 4 physical cores / 8 logical threads \\
     \hline
-    Memory and graphics & 16 GB RAM - integrated GPU \\
+    Memory and graphics & 7\,253 MiB usable RAM (approximately 8 GB installed) - integrated GPU \\
     \hline
     NumPy & 2.5.4 \\
     \hline
@@ -40,6 +40,14 @@ The experiments were implemented in Python using the Scikit-learn machine-learni
     Streamlit & 1.66.1 \\
     \hline
     Plotly & 7.1.0 \\
+    \hline
+    SHAP & 0.54.1 \\
+    \hline
+    Optuna & 5.1.0 \\
+    \hline
+    XGBoost & 3.4.1 \\
+    \hline
+    psutil & 7.2.2 \\
     \hline
     Random seed & 42 \\
     \hline
@@ -276,9 +284,231 @@ Figure~\ref{fig:tree} shows the first three levels of the tree. The root separat
   \label{fig:tree}
 \end{figure}
 
+\section{Explainability with SHAP}\label{sec:shap-results}
+
+The decision rules of the tree describe the structure of the model, but they do not quantify the contribution of each field to a particular prediction. SHAP~\cite{lundberg2017shap,lundberg2020tree} fills this gap: it assigns a signed contribution to every input field such that the base value plus the contributions reconstructs the model's probability for the explained class. The engine was validated on the frozen deployed pipeline; no model was retrained.
+
+\subsection{Additivity validation}
+
+The validation sample contains 311 held-out records: 100 randomly drawn from each of \texttt{allow}, \texttt{deny} and \texttt{drop}, plus all 11 \texttt{reset-both} records. For every record and every output class, the reconstruction error was computed in probability units. The maximum absolute error over the four classes is $3.3\times10^{-16}$, more than nine orders of magnitude below the $10^{-6}$ tolerance (\texttt{reports/explainability/additivity\_report.csv}). The identity therefore holds at machine precision, which confirms that the explanation layer describes exactly the deployed model rather than an approximation of it.
+
+\begin{table}[htbp]
+  \centering
+  \caption{SHAP additivity check on the class-aware validation sample (311 records)}
+  \label{tab:shap-additivity}
+  \small
+  \begin{tabular}{|l|r|r|r|}
+    \hline
+    \textbf{Explained class} & \textbf{Records} & \textbf{Mean absolute error} & \textbf{Maximum absolute error} \\
+    \hline
+    allow & 311 & $7.2\times10^{-17}$ & $1.1\times10^{-16}$ \\
+    \hline
+    deny & 311 & $1.1\times10^{-16}$ & $3.3\times10^{-16}$ \\
+    \hline
+    drop & 311 & $3.7\times10^{-17}$ & $2.2\times10^{-16}$ \\
+    \hline
+    reset-both & 311 & $1.4\times10^{-18}$ & $2.8\times10^{-17}$ \\
+    \hline
+  \end{tabular}
+  \tablenote{Source: \texttt{reports/explainability/additivity\_report.csv}. The tolerance is $10^{-6}$ in probability units.}
+\end{table}
+
+\subsection{Global importance}
+
+The global importance is the mean absolute contribution of each field over a seeded sample of 500 test records (seed 42); the contributions of the one-hot encoded columns are aggregated back to the original fields and measured on each record's predicted class. Table~\ref{tab:shap-global} and Figure~\ref{fig:shap-global} show the ranking. Elapsed Time dominates with 0.320, followed by Destination Port (0.128), Packets (0.049), NAT Destination Port (0.017) and Bytes Sent (0.016). The remaining fields contribute less than 0.002 each, and five fields (NAT Source Port, Bytes Received, pkts\_sent, Source Port and Bytes) are effectively unused by the tree.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Global SHAP importance of the eleven input fields (500 test records)}
+  \label{tab:shap-global}
+  \small
+  \begin{tabular}{|l|r|r|}
+    \hline
+    \textbf{Field} & \textbf{Mean $|\phi_j|$} & \textbf{Mean signed $\phi_j$} \\
+    \hline
+    Elapsed Time (sec) & 0.3205 & 0.3190 \\
+    \hline
+    Destination Port & 0.1285 & 0.1285 \\
+    \hline
+    Packets & 0.0494 & 0.0492 \\
+    \hline
+    NAT Destination Port & 0.0171 & 0.0129 \\
+    \hline
+    Bytes Sent & 0.0155 & 0.0145 \\
+    \hline
+    pkts\_received & 0.0015 & 0.0008 \\
+    \hline
+    Bytes & 0.0004 & $-0.0003$ \\
+    \hline
+    Source Port & $3.5\times10^{-5}$ & $5.2\times10^{-6}$ \\
+    \hline
+    NAT Source Port, Bytes Received, pkts\_sent & 0.0000 & 0.0000 \\
+    \hline
+  \end{tabular}
+  \tablenote{Source: \texttt{reports/explainability/global\_importance.csv}. Correlated fields (Bytes with Bytes Sent/Received, Packets with pkts\_sent/pkts\_received) share their attribution, so the sums should be read by group.}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth,keepaspectratio]{ch05/shap_global_importance}
+  \caption{Global SHAP importance of the input fields for the deployed Decision Tree (mean absolute contribution, predicted-class output)}
+  \label{fig:shap-global}
+\end{figure}
+
+The SHAP ranking is consistent with the permutation-importance analysis of Section~\ref{sec:interpretation}: both methods identify Elapsed Time and Destination Port as the two dominant fields, and both show that the tree ignores most of the remaining attributes. The agreement is expected, because the tree is compact (14 levels and 37 leaves), so its first splits capture most of the variance; but it is a useful cross-check: two different attribution methods select the same features.
+
+\subsection{Local explanations}
+
+Table~\ref{tab:shap-local} reports one correctly classified record per class and the first misclassified \texttt{reset-both} record. For the correctly classified records, the explained class reaches a score close to one, and the base value reflects the class prior in the background sample. The misclassified record is more informative: its true class is \texttt{reset-both}, but the model predicts \texttt{deny} with a score of 0.846. The contributions show why: the duration and destination-port pattern of this flow matches the blocking branch of the tree, while the rare-class evidence is too weak to change the leaf.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Local SHAP explanations on held-out records}
+  \label{tab:shap-local}
+  \small
+  \begin{tabular}{|l|l|l|r|r|}
+    \hline
+    \textbf{Case} & \textbf{Actual} & \textbf{Predicted} & \textbf{Base value} & \textbf{Explained score} \\
+    \hline
+    allow & allow & allow & 0.6549 & 1.0000 \\
+    \hline
+    deny & deny & deny & 0.1407 & 1.0000 \\
+    \hline
+    drop & drop & drop & 0.2035 & 0.9982 \\
+    \hline
+    reset-both & reset-both & reset-both & 0.0009 & 1.0000 \\
+    \hline
+    misclassified & reset-both & deny & 0.1407 & 0.8462 \\
+    \hline
+  \end{tabular}
+  \tablenote{Source: \texttt{reports/explainability/local\_explanations.csv}. The explained score is the model's probability for the predicted class; the base value is the mean output over the background data.}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,keepaspectratio]{ch05/shap_waterfall_misclassified}
+  \caption{SHAP waterfall for a misclassified \texttt{reset-both} record, explained for the predicted \texttt{deny} class}
+  \label{fig:shap-waterfall}
+\end{figure}
+
+Figure~\ref{fig:shap-waterfall} shows the same record as a waterfall. Positive contributions push the score towards \texttt{deny}, and the largest ones come from the short duration and from the destination-port branch; the rare-class evidence is negligible at this leaf. This is precisely the failure mode identified in the confusion matrix: a \texttt{reset-both} flow whose completed-flow measurements resemble a blocking flow is classified as \texttt{deny}. The explanation does not make the prediction correct, but it makes the error auditable.
+
+Two caveats apply. First, SHAP values describe the model, not the network: they do not prove that duration causes a firewall decision. Second, when features are strongly correlated, their contributions are not unique, and the byte and packet families share credit across redundant columns. The application repeats these warnings next to every explanation, and the validation metadata records the scope explicitly.
+
+\section{Bayesian Optimisation and Gradient Boosting}\label{sec:optuna-results}
+
+The GridSearchCV benchmark of Section~\ref{sec:cross-validation-results} explored fixed, hand-designed grids. To check whether a wider search would change the conclusion, a second experiment re-optimised a Random Forest and an XGBoost classifier with the TPE sampler of Optuna~\cite{akiba2019optuna,chen2016xgboost}, on the same five grouped folds and with the same protocol. The study is training-only: the test set was not used, and the deployed Decision Tree was not replaced.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Optuna results on the training folds (15 trials per study, 600-second limit)}
+  \label{tab:optuna-results}
+  \small
+  \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    \textbf{Model} & \textbf{CV macro-F1} & \textbf{Std. dev.} & \textbf{$\Delta$ vs ref.} & \textbf{Trials} & \textbf{Search (s)} \\
+    \hline
+    Decision Tree (reference) & 0.84781 & 0.03785 & -- & fixed & -- \\
+    \hline
+    Random Forest (Optuna) & 0.84794 & 0.03778 & $+0.00013$ & 15 & 156.4 \\
+    \hline
+    XGBoost (Optuna) & 0.84793 & 0.03776 & $+0.00012$ & 15 & 146.4 \\
+    \hline
+  \end{tabular}
+  \tablenote{Source: \texttt{reports/optuna/comparison.csv}. $\Delta$ is the difference in mean CV macro-F1 with respect to the Decision Tree reference, in absolute units ($+0.00013$ corresponds to $+0.013$ percentage points). CV scores are selection estimates from a small, time-boxed search, not independent test scores.}
+\end{table}
+
+The best Random Forest configuration uses 50 trees, a maximum depth of 10, one sample per leaf, \texttt{sqrt} features and no class weight. The best XGBoost configuration uses 100 trees, a maximum depth of 8, a learning rate of 0.145, a minimum child weight of 1.04, a subsample of 0.747, a column sample of 0.747 and $\lambda = 0.015$. Both searches completed all 15 requested trials within their time limit.
+
+The gains are $+0.00013$ and $+0.00012$ in macro-F1, that is $+0.013$ and $+0.012$ percentage points, while the fold standard deviation is approximately 0.038. The improvement is therefore two orders of magnitude smaller than the fold-to-fold variability, and the three models have the same mean rare-class recall (0.261) and rare-class precision (1.000) on the folds. Figure~\ref{fig:optuna-history} explains how the search behaved. The XGBoost curve is flat from the very first trial, which shows that its default region is already close to its ceiling. The Random Forest curve shows two regimes: the first eight trials all use a balanced class weight and plateau around 0.746, because the weight trades rare-class precision (about 0.04) for recall; the following trials drop the class weight, jump to 0.848 and then remain flat. In both studies the useful configuration is found early and the remaining trials refine it only marginally, which is consistent with a performance ceiling imposed by the data.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth,keepaspectratio]{ch05/optuna_optimization_history}
+  \caption{Best cross-validated macro-F1 found so far in each Optuna study (15 trials per study)}
+  \label{fig:optuna-history}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth,keepaspectratio]{ch05/optuna_cv_folds}
+  \caption{Macro-F1 of the best configuration of each model on the five grouped validation folds}
+  \label{fig:optuna-folds}
+\end{figure}
+
+Figure~\ref{fig:optuna-folds} shows that the three models follow the same fold pattern: fold 2 is easier and folds 1 and 5 are harder, which confirms that the comparison is paired and that the differences between models are much smaller than the differences between folds. The result is negative but useful: a more powerful ensemble and a Bayesian search do not improve the cross-validated macro-F1 on this dataset. The Decision Tree is therefore kept, in line with the pre-registered rule that favours the simplest and fastest model when the scores are not significantly different.
+
+This conclusion must be read with the limitations of the study. The search is small (15 trials) and time-boxed, so it explores only a fraction of the space; the reported best score is the maximum of a noisy validation estimate and is optimistically biased; and, because the tuned alternatives were not evaluated on the test set, no claim is made about their held-out performance. The experiment is an exploratory robustness check, not a new model selection.
+
+\section{Computational Performance}\label{sec:performance-results}
+
+The deployed pipeline was benchmarked offline on completed log records, with the model and data fingerprints recorded in \texttt{reports/performance/environment.json}. Table~\ref{tab:performance-latency} separates the cost of preprocessing, classification, the full pipeline and the application inference helper. The single-flow median latency is 4.39 ms for preprocessing, 0.17 ms for the classifier alone, 5.23 ms for the full pipeline and 15.50 ms for the application helper, which additionally validates the input, extracts the probabilities and builds the output table.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Median and tail latency by stage (microseconds per batch)}
+  \label{tab:performance-latency}
+  \small
+  \begin{tabular}{|l|r|r|r|r|r|}
+    \hline
+    \textbf{Stage} & \textbf{Batch} & \textbf{Median} & \textbf{p95} & \textbf{Mean/flow} & \textbf{Flows/s} \\
+    \hline
+    Preprocessing & 1 & 4\,389 & 4\,722 & 4\,429 & 226 \\
+    \hline
+    Classifier only & 1 & 168.7 & 174.5 & 169.8 & 5\,890 \\
+    \hline
+    Pipeline predict & 1 & 5\,225.5 & 7\,751.3 & 5\,570.9 & 179.5 \\
+    \hline
+    Application helper & 1 & 15\,502.8 & 25\,943.7 & 17\,250.4 & 58.0 \\
+    \hline
+    Preprocessing & 10\,000 & 11\,685.2 & 12\,074.1 & 1.17 & 852\,477 \\
+    \hline
+    Classifier only & 10\,000 & 722.7 & 747.0 & 0.073 & 13\,789\,017 \\
+    \hline
+    Pipeline predict & 10\,000 & 12\,306.6 & 14\,005.3 & 1.31 & 765\,336 \\
+    \hline
+    Application helper & 10\,000 & 31\,013.7 & 35\,277.3 & 3.18 & 314\,558 \\
+    \hline
+  \end{tabular}
+  \tablenote{Source: \texttt{reports/performance/latency\_benchmark.csv}. Times are per batch; the mean per flow divides the batch time by its size and does not represent the response time of an individual flow inside a batch. Throughput is batch size divided by mean batch duration.}
+\end{table}
+
+Batching amortises the fixed call overhead: throughput rises from 179.5 flows/s at batch 1 to 765\,336 flows/s at batch 10\,000 for the full pipeline, and the classifier alone reaches 13.8 million flows/s on already preprocessed inputs. Preprocessing dominates the single-flow cost, which is expected because the ports are one-hot encoded and the numerical features are transformed before the tree is applied. Figure~\ref{fig:performance-latency} shows the median latency by stage on a logarithmic scale, and Figure~\ref{fig:performance-throughput} shows the corresponding throughput.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth,keepaspectratio]{ch05/perf_latency_by_stage}
+  \caption{Median latency per batch by stage and batch size (logarithmic scales)}
+  \label{fig:performance-latency}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.9\linewidth,keepaspectratio]{ch05/perf_throughput}
+  \caption{Throughput by stage and batch size (logarithmic scales)}
+  \label{fig:performance-throughput}
+\end{figure}
+
+Memory is modest. The serialized model occupies 1.156 MiB, and loading it adds about 12.4 to 12.5 MiB of resident memory. Inference adds 3.1 MiB at batch size 1 and 10.2 MiB at batch size 10\,000, and the largest sampled process RSS across runs is 212.56 MiB, process overhead included. The warm model-load median is 1.43 ms. Figure~\ref{fig:performance-memory} summarises the sampled memory.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\linewidth,keepaspectratio]{ch05/perf_memory}
+  \caption{Sampled process resident memory before and during inference, by batch size}
+  \label{fig:performance-memory}
+\end{figure}
+
+These measurements describe one machine and one frozen artifact; they are not a live network throughput guarantee. The benchmark excludes SHAP computation, CSV parsing and browser rendering, all of which would add to the end-to-end cost of the application. They are nevertheless sufficient to show that the deployed Decision Tree is inexpensive: a single flow is processed in a few milliseconds, and bulk scoring of tens of thousands of historical records is dominated by preprocessing rather than by the classifier.
+
 \section{Discussion}\label{sec:results-discussion}
 
 The comparison identifies Random Forest, KNN, and Decision Tree as the leading classifiers. Their cross-validation and test results are very close, and the statistical comparison does not establish a significant difference among them. Retaining the Decision Tree is therefore a practical choice based on interpretability and tuning cost, rather than a claim that it is more accurate than the alternatives. Its decision structure is also easier to inspect than an ensemble or a distance-based classifier.
+
+The SHAP analysis strengthens this choice. The explanation layer reconstructs the deployed model's probability to machine precision, and its global ranking agrees with permutation importance: Elapsed Time and Destination Port dominate, while most other fields are unused by the tree. The local explanation of a misclassified \texttt{reset-both} record shows that the model routes it to the \texttt{deny} branch, which makes the error auditable rather than opaque. SHAP values remain descriptive: they explain how the model computes its output, not why the firewall acted, and correlated fields share their attribution.
+
+The Optuna experiment confirms that the conclusion is not an artefact of a narrow grid. A wider Bayesian search over a Random Forest and an XGBoost classifier improves the mean cross-validated macro-F1 by only 0.013 and 0.012 percentage points, far below the fold standard deviation of about 0.038. The leading models appear to be at a performance ceiling imposed by the data, in particular by the scarcity and ambiguity of the \texttt{reset-both} class. Because the tuned alternatives were not evaluated on the test set, the experiment is an exploratory robustness check and does not change the deployed model.
+
+The computational measurements show that the retained model is inexpensive to serve: 5.23 ms per flow for the full pipeline, 15.50 ms through the application helper, a 1.16 MiB serialized model and a maximum throughput above 765\,000 flows per second for large batches. Preprocessing, not classification, dominates the single-flow cost, and the bulk path is fast enough for offline scoring of large log collections. These figures describe one machine and exclude SHAP and browser rendering, so they support an offline analytical deployment rather than a real-time enforcement claim.
 
 The main qualification to the high test accuracy is the weak detection of \texttt{reset-both}. Accuracy and weighted-F1 are dominated by the majority classes, whereas macro-F1, balanced accuracy, and class-wise recall expose the minority-class weakness. Detecting only one of eleven \texttt{reset-both} test records is insufficient to consider the classifier reliable for that action. The small test support also makes the recall estimate sensitive to individual predictions.
 
@@ -298,4 +528,6 @@ The fitted Decision Tree has an actual depth of 14 and contains 37 leaves. These
 
 The class-wise evaluation revealed an important limitation: the selected model correctly identified only one of the eleven \texttt{reset-both} test records. Feature ablation also showed that completed-flow measurements contribute to classification, while a ports-only representation achieves a considerably lower macro-F1. The results therefore support using the system as an offline analytical tool, but do not establish its suitability for real-time firewall enforcement.
 
-The next chapter presents the application built around the selected pipeline. It describes the integration of the trained model into the user interface and the application's support for data exploration, individual predictions, and batch analysis, while taking into account the limitations identified in this evaluation.
+The explainability, optimisation and performance experiments complete this picture. SHAP reconstructs every prediction to machine precision and confirms that Elapsed Time and Destination Port dominate the model, while the local explanation of a misclassified \texttt{reset-both} record makes the failure mode explicit. A 15-trial Optuna search over Random Forest and XGBoost improves the cross-validated macro-F1 by at most 0.013 percentage points, far below the fold variability, so the Decision Tree is kept. The deployed pipeline processes a single flow in 5.23 ms, reaches 765\,336 flows per second on batches of 10\,000, and serializes to 1.16 MiB, which is compatible with an offline log-analysis application.
+
+The next chapter presents the application built around the selected pipeline. It describes the integration of the trained model into the user interface and the application's support for data exploration, individual predictions, batch analysis, SHAP explanations, computational benchmarks and the Optuna/XGBoost comparison, while taking into account the limitations identified in this evaluation.

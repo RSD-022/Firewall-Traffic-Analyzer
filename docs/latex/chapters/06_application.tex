@@ -4,7 +4,7 @@
 
 The previous chapters presented the theoretical foundations, dataset analysis, experimental methodology, and evaluation of the Machine Learning models developed for firewall traffic classification. To make these contributions accessible through a practical interface, an interactive application was implemented using Streamlit. It provides a unified environment for exploring historical firewall records, examining their statistical characteristics, and interacting with the trained classification pipeline.
 
-The application brings together several functionalities corresponding to the main stages of the project. It provides an overview of the dataset, tools for investigating data quality and traffic distributions, and access to statistical analyses. In addition, it integrates manual and batch prediction functionalities, allowing users to submit traffic records and obtain predicted firewall actions from the trained model. Model performance information and explanatory material are also made accessible through the interface.
+The application brings together several functionalities corresponding to the main stages of the project. It provides an overview of the dataset, tools for investigating data quality and traffic distributions, and access to statistical analyses. In addition, it integrates manual and batch prediction functionalities, allowing users to submit traffic records and obtain predicted firewall actions from the trained model. Each single prediction can be explained locally with SHAP, and the interface also provides a global importance view computed over a sample of held-out rows. Model performance information, computational benchmarks and the saved Optuna/XGBoost study are also made accessible through the interface.
 
 Beyond providing a convenient way to interact with the classification model, the application aims to improve the interpretability and accessibility of the experimental work. By combining data exploration, statistical analysis, and model inference within a single interface, it offers a practical demonstration of how the developed Machine Learning pipeline can be used to analyze historical firewall traffic.
 
@@ -16,7 +16,7 @@ This chapter presents the application's architecture and implementation, describ
 \section{Architecture}
 The application is organised around two related workflows: model preparation and model inference. The preparation workflow covers the loading and cleaning of historical firewall records, preprocessing, model training, evaluation and export of the selected pipeline. The inference workflow uses the exported pipeline within the Streamlit application to process user-provided traffic records and display the resulting predictions. Separating these workflows allows the trained model to be reused by the application without repeating the training process whenever a user requests a prediction.
 
-The architecture also distinguishes between exploratory functions and prediction functions. The former allow users to inspect the dataset, its quality and its statistical characteristics, while the latter provide individual and batch classification. The application therefore acts as an interface to the existing analytical pipeline rather than as a live firewall or traffic-interception system.
+The architecture also distinguishes between exploratory functions and prediction functions. The former allow users to inspect the dataset, its quality and its statistical characteristics, while the latter provide individual and batch classification, with an optional SHAP explanation for each record. A third group of read-only panels presents the offline evaluation, the global SHAP importance, the computational benchmark and the saved Optuna/XGBoost comparison. The application therefore acts as an interface to the existing analytical pipeline rather than as a live firewall or traffic-interception system.
 
 \begin{figure}[htbp]
   \centering
@@ -71,7 +71,7 @@ Presents non-parametric statistical tests comparing original and deduplicated da
 \end{figure}
 
 \subsection{Model Performance}
-Displays offline evaluation results across models—including Random Forest, KNN, Decision Tree, and SVM (SVC)—covering held-out test metrics, group-aware cross-validation comparisons, feature-set ablation, a confusion matrix, per-class metrics, bar charts, and feature importances.The layout and main components of this page are illustrated in	Figure~\ref{fig:model_performance_page}
+Displays offline evaluation results across models—including Random Forest, KNN, Decision Tree, and SVM (SVC)—covering held-out test metrics, group-aware cross-validation comparisons, feature-set ablation, a confusion matrix, per-class metrics, bar charts, and feature importances. The page then adds three read-only panels: a global SHAP importance view computed on a seeded sample of held-out test rows, a computational-performance section with latency, throughput, memory and environment tabs, and the saved Optuna/XGBoost comparison. The layout and main components of this page are illustrated in Figure~\ref{fig:model_performance_page}; the new panels are detailed in Sections~\ref{sec:app-shap} to~\ref{sec:app-optuna}.
 
 \begin{figure}[htbp]
   \centering
@@ -135,7 +135,7 @@ To ensure valid input, the application applies numerical validation rules. Sourc
 
 After entering the required characteristics, the user clicks the Predict firewall action button to execute the model. The application displays two main outputs: the predicted firewall action and the model score for each possible class. The predicted action can be one of four categories: allow, deny, drop, or reset-both. The allow action permits the network connection, deny rejects it, drop silently discards the traffic, and reset-both terminates the connection by resetting both communication endpoints.
 
-In addition to the predicted action, the application displays a bar chart representing the model score associated with each possible firewall action. In the illustrated successful prediction, the model classified the network traffic as allow, producing a score of 100 for this class and 0 for the remaining classes (deny, drop, and reset-both). These scores represent the model's output for each class and should not automatically be interpreted as calibrated probabilities or guarantees of prediction correctness.illustrated in	Figure~\ref{fig:successful_prediction}
+In addition to the predicted action, the application displays a bar chart representing the model score associated with each possible firewall action. In the illustrated successful prediction, the model classified the network traffic as allow, producing a score of 100 for this class and 0 for the remaining classes (deny, drop, and reset-both). For the deployed Decision Tree, these scores are the proportions of training flows of each class in the leaf reached by the record, so they are descriptive leaf statistics rather than calibrated probabilities of correctness. They should not be interpreted as guarantees of prediction correctness. The output is illustrated in Figure~\ref{fig:successful_prediction}.
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth,height=1.5\textheight,keepaspectratio]{figures/ch06/successfulprediction.png}
@@ -149,5 +149,79 @@ Another important limitation concerns potential target leakage. The model may re
 
 In conclusion, the Manual Prediction interface provides an interactive mechanism for entering network traffic characteristics, validating user inputs, and observing the classification results produced by the trained model. Nevertheless, its predictions should be considered experimental decision-support outputs rather than authoritative firewall security decisions.
 
+\section{Explainable AI with SHAP}\label{sec:app-shap}
+
+Every manual prediction is followed by an \emph{Explainable AI — SHAP} panel. Three indicators summarise the explanation: the explained action, the model score for that class, and the reconstruction error of the additivity identity. The panel then offers three complementary views: a waterfall plot, a force plot, and a table of signed feature contributions. The waterfall is usually the most readable for a single record, because it orders the fields by the size of their contribution and starts from the base value of the model; the force plot shows the same information as a push away from or towards the predicted class; the table gives the exact values for audit.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/shap_waterfall}
+  \caption{SHAP waterfall for a manual prediction (explained class: allow)}
+  \label{fig:app_shap_waterfall}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/shap_force}
+  \caption{SHAP force plot for the same manual prediction}
+  \label{fig:app_shap_force}
+\end{figure}
+
+In the illustrated prediction, the record is classified as \texttt{allow} with a score of 100\,\% and a reconstruction error of about $10^{-16}$. The waterfall in Figure~\ref{fig:app_shap_waterfall} shows that Packets, NAT Destination Port, Elapsed Time and Destination Port push the score up, whereas Bytes Sent and the source ports have a negligible effect. The force plot in Figure~\ref{fig:app_shap_force} presents the same decomposition as a continuous push from the base value to the final score.
+
+The batch page reuses the same engine but exposes it one record at a time. After a successful batch prediction, the user may enter a row number and enable \emph{Explain this row with SHAP}; the application then displays the predicted action, the model score, the observed label if the uploaded file contained one, and the same three explanation views. Explanations are never computed for the whole file, which keeps the response time bounded and avoids presenting a large set of plots that would be difficult to audit. The state is keyed by the upload fingerprint, the model fingerprint and the feature schema, so a stale explanation is cleared when the user uploads a new file or switches model.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/batch_record_explanation}
+  \caption{SHAP explanation of one selected record after a batch prediction}
+  \label{fig:app_batch_shap}
+\end{figure}
+
+On the Model Performance page, the \emph{Global SHAP importance} panel computes the mean absolute contribution of each field over a seeded sample of 500 held-out test rows. It is opt-in: the user presses a button and the result is cached, so the page remains fast when explanations are not needed. The ranking, shown in Figure~\ref{fig:app_global_shap}, is dominated by Elapsed Time and Destination Port, followed by Packets, NAT Destination Port and Bytes Sent. The caption states explicitly that related fields share credit and that the result describes the model, not a causal effect.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/global_shap}
+  \caption{Global SHAP importance computed on 500 held-out test records}
+  \label{fig:app_global_shap}
+\end{figure}
+
+\section{Computational Performance Panel}\label{sec:app-performance}
+
+The Model Performance page also exposes the saved computational benchmark. Four headline indicators report the single-flow pipeline latency, the maximum pipeline throughput, the largest sampled process memory and the model size. Four tabs then present the latency curves, the throughput curves, the sampled memory and the full environment metadata. The application verifies the SHA-256 fingerprint of the loaded model against the fingerprint recorded in the benchmark: if the model artifact changed, the panel is replaced by a warning instead of showing measurements that no longer apply.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/computational_performance}
+  \caption{Computational performance panel: throughput tab}
+  \label{fig:app_performance}
+\end{figure}
+
+The panel reports 5.23 ms for a single flow through the full pipeline, a maximum throughput of 765\,336 flows/s for batches of 10\,000, a largest sampled RSS of 212.56 MiB and a model size of 1.16 MiB. The caption clarifies that these are offline measurements on historical records, not live network throughput, and that SHAP, CSV parsing and browser rendering are excluded.
+
+\section{Optuna and XGBoost Comparison Panel}\label{sec:app-optuna}
+
+The last section of the Model Performance page renders the saved Optuna experiment. It displays three metric cards (Decision Tree reference, Random Forest and XGBoost), a comparison table with the cross-validated macro-F1, the balanced accuracy, the rare-class recall and precision, the number of completed trials and the search time, a convergence chart of the best score found so far, and a fold-by-fold bar chart. The search environment is available in an expander.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/optuna_xgboost}
+  \caption{Optuna and XGBoost comparison panel}
+  \label{fig:app_optuna}
+\end{figure}
+
+The panel is explicitly framed as exploratory. A warning states that the scores are selection-biased best cross-validation values from a small time-boxed search, that they are not independent generalisation estimates, and that the deployed model was not changed. Before displaying anything, the application verifies that the SHA-256 fingerprints of the training data, the metadata and the pipeline match those recorded in \texttt{reports/optuna/environment.json}; if they do not, a warning explains that the Optuna results do not match the current artifacts. This prevents a stale experiment from being presented next to a different model.
+
+\section{Evaluation Results Page}
+The basic evaluation view, shown in Figure~\ref{fig:app_model_metrics}, reports the held-out accuracy, macro-F1 and balanced accuracy, the confusion matrix, the per-class metrics, the model comparison and the feature importances read from \texttt{models/metrics.json}. It is the same information that is used in Chapter~\ref{chap:resultats}, so a user can check the application's claims against the exported metrics.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.72\linewidth,keepaspectratio]{figures/ch06/model_metrics_current}
+  \caption{Model performance metrics as displayed in the current application}
+  \label{fig:app_model_metrics}
+\end{figure}
+
 \section{Conclusion}
-In summary, this chapter presented the design, implementation, and usage of the Streamlit-based interactive application for firewall traffic classification. By bringing together dataset overview, data quality checks, exploratory analytics, non-parametric statistical tests, offline model evaluation, and both single-record and batch prediction workflows, the interface turns the underlying Machine Learning pipeline into an accessible tool for inspecting historical network traffic. At the same time, input validation, transparent evaluation metrics, and explicit warnings regarding class imbalance, single-policy scope, potential target leakage, and non-operational use keep results grounded as analytical insights rather than live security enforcement.
+In summary, this chapter presented the design, implementation, and usage of the Streamlit-based interactive application for firewall traffic classification. By bringing together dataset overview, data quality checks, exploratory analytics, non-parametric statistical tests, offline model evaluation, single-record and batch prediction, SHAP explanations, computational benchmarks and the Optuna/XGBoost comparison, the interface turns the underlying Machine Learning pipeline into an accessible tool for inspecting historical network traffic. At the same time, input validation, transparent evaluation metrics, provenance checks on the model and experiment artifacts, and explicit warnings regarding class imbalance, single-policy scope, potential target leakage, non-causal explanations and non-operational use keep results grounded as analytical insights rather than live security enforcement.
