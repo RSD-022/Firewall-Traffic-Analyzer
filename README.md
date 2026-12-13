@@ -18,7 +18,8 @@ Modern firewalls generate large amounts of traffic logs that are hard to analyse
 
 1. Clean and explore the data, and test statistical hypotheses about the relation between traffic features and the firewall action.
 2. Train, tune and compare the six classifiers of the course (Zero-R, KNN, Decision Tree, Random Forest, Naive Bayes, SVM) with a leakage-free protocol.
-3. Deploy the selected model in an interactive Streamlit application (traffic analytics, single-flow and batch prediction, model performance).
+3. Deploy the selected model in an interactive Streamlit application (traffic analytics, single-flow and batch prediction, model performance, SHAP explanations).
+4. Explain the deployed model with SHAP, test optimised alternatives (Optuna/XGBoost), and verify the result with automated tests and CI.
 
 ### Scope and system behaviour
 
@@ -55,20 +56,25 @@ cd Firewall-Traffic-Analyzer
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 
-# 3a. Install the application dependencies (enough to run the dashboard)
+# 3a. Application only (dashboard, SHAP explanations and benchmarks)
 pip install -r requirements-app.txt
 
-# 3b. Or install everything needed to re-run the notebooks
+# 3b. Notebooks, tests and SHAP validation
 pip install -r requirements.txt
+
+# 3c. Optional: replay the Optuna/XGBoost study (includes requirements.txt)
+pip install -r requirements-optuna.txt
 
 # 4. Launch the application (opens http://localhost:8501)
 streamlit run src/app.py
 
-# 5. Run the automated tests (88 tests)
+# 5. Run the automated tests (156 tests)
 pytest -q
 ```
 
-The dataset, the trained pipeline (`models/firewall_pipeline.joblib`) and its metrics are included, so the application works immediately after installation; no download is needed.
+The dataset, the trained pipeline (`models/firewall_pipeline.joblib`), its metrics and the saved SHAP, Optuna and benchmark reports are included, so the application works immediately after installation; no download or re-run is needed.
+
+**Continuous integration.** Two GitHub Actions workflows protect the repository. *Firewall Project - Automated Tests* runs on every push or pull request to `main`: it installs `requirements.txt`, checks dependencies with `pip check` and runs the full pytest suite (156 tests) on Python 3.14. *Optuna and XGBoost Smoke Test* runs on pull requests that modify the optimisation script, the preprocessing module or the requirements files (and on manual dispatch): it installs `requirements-optuna.txt`, runs a one-trial study with a 120-second timeout and verifies that the tracked model, data and `reports/optuna/` artifacts are unchanged. The tests workflow is green on the latest `main` commit (`16c9073`), and the Optuna smoke test is green on the final feature branch.
 
 **Reproducing the results.** Run the notebooks in order from the repository root:
 
@@ -79,8 +85,10 @@ The dataset, the trained pipeline (`models/firewall_pipeline.joblib`) and its me
 | `03_model_training_evaluation` | First benchmark, feature ablations, leakage audits | `reports/*.csv` |
 | `04_ml_improvement_experiments` | Rare-class experiments (class weights, thresholds, importance) | `reports/*.csv` |
 | `05_full_tuning_benchmark` | GridSearchCV on all six models, ROC/PR curves, significance tests (≈ 20–30 min) | `reports/tuning/`, `docs/latex/figures/ch05/` |
-| `06_final_model_export` | Final model selection and export for the application | `models/`, decision-tree rules |
+| `06_final_model_export` | Final model selection and export for the application | `models/` (pipeline, `metadata.json`, `metrics.json`), decision-tree rules |
 | `07_statistical_tests` | Assumption checks, Kruskal–Wallis on all features, Dunn post-hoc, χ², Spearman | `reports/*tests*.csv`, `docs/latex/figures/ch03/` |
+| `08_performance_benchmark` | Latency, throughput and memory of the deployed pipeline (no training) | `reports/performance/`, `reports/performance/figures/` |
+| `09_optuna_xgboost_evaluation` | Analysis of the saved Optuna/XGBoost studies (no training) | `reports/optuna/`, `reports/optuna/figures/` |
 
 Detailed usage of each application page: [README_APP_SETUP_USAGE.md](README_APP_SETUP_USAGE.md).
 
@@ -106,6 +114,10 @@ Members are identified by their student codes only.
 | Model benchmark and ablations (`notebooks/03`, `04`, `src/models.py`) | ○ | ● | | |
 | Full tuning and final model (`notebooks/05`, `06`, `models/`) | ● | | | |
 | Streamlit application (`src/app.py`, `visualization.py`, `theme.py`, `inference.py`) | | ○ | ● | |
+| Explainable AI (`src/explainability.py`, `validate_explainability.py`, `ui_explainability.py`, `ui_shap_extras.py`) | ○ | ○ | ● | |
+| Optuna/XGBoost study (`src/optuna_experiments.py`, `notebooks/09`) | ○ | ● | | |
+| Computational benchmark (`src/benchmarking.py`, `notebooks/08`, `ui_performance.py`) | ○ | ● | ● | |
+| CI workflows (`.github/workflows/`) | ● | ○ | ○ | |
 | Automated tests (`tests/`) | ○ | ○ | ● | |
 | Documentation (`README*.md`) | ○ | | ○ | ● |
 | Report (`docs/latex/`, `docs/Rapport_MiniProject.pdf`) | ● | ○ | ○ | ● |
@@ -132,14 +144,59 @@ CV = mean ± standard deviation of macro-F1 over the 5 folds; test = held-out se
 
 | Model | Best hyperparameters (GridSearchCV) | CV macro-F1 | Test macro-F1 | Test ROC-AUC (OvR) | Reset-both recall | ms / 1,000 flows |
 |---|---|---|---|---|---|---|
-| **Decision Tree (selected)** | gini, max_depth = 20, min_samples_leaf = 1, ccp_alpha = 0 | 0.8478 ± 0.038 | **0.790** | **0.998** | 1 / 11 | **8.6** |
-| Random Forest | 200 trees, max_features = 0.5, min_samples_leaf = 2 | 0.8479 ± 0.038 | 0.790 | 0.998 | 1 / 11 | 692 |
-| KNN | k = 5, Manhattan distance, distance weighting | 0.8478 ± 0.038 | 0.790 | 0.931 | 1 / 11 | 243 |
-| SVM (SVC)¹ | RBF kernel, C = 10, γ = scale | 0.8417 ± 0.052 | 0.790 | 0.996 | 1 / 11 | 13 |
-| Gaussian Naive Bayes | var_smoothing = 1e-5 | 0.7076 ± 0.006 | 0.710 | 0.993 | **11 / 11** | 7.4 |
-| Zero-R (baseline) | majority class (`most_frequent`), fixed | 0.197861 ± 0.000011 | 0.198 | 0.500 | 0 / 11 | 13.0 |
+| **Decision Tree (selected)** | gini, max_depth = 20, min_samples_leaf = 1, ccp_alpha = 0 | 0.8478 ± 0.038 | **0.790** | **0.998** | 1 / 11 | **2.15** |
+| Random Forest | 200 trees, max_features = 0.5, min_samples_leaf = 2 | 0.8479 ± 0.038 | 0.790 | 0.998 | 1 / 11 | 13.79 |
+| KNN | k = 5, Manhattan distance, distance weighting | 0.8478 ± 0.038 | 0.790 | 0.931 | 1 / 11 | 282.33 |
+| SVM (SVC)¹ | RBF kernel, C = 10, γ = scale | 0.8417 ± 0.052 | 0.790 | 0.996 | 1 / 11 | 10.14 |
+| Gaussian Naive Bayes | var_smoothing = 1e-5 | 0.7076 ± 0.006 | 0.710 | 0.993 | **11 / 11** | 3.14 |
+| Zero-R (baseline) | majority class (`most_frequent`), fixed | 0.197861 ± 0.000011 | 0.198 | 0.500 | 0 / 11 | 1.59 |
 
 ¹ Kernel SVC was tuned on a stratified sample of 12,043 training rows (≤ 4,000 per class, all `reset-both` rows) because its cost grows about quadratically with the number of rows. Kernel study: RBF 0.842 > polynomial 0.836 ≈ linear 0.836.
+
+### Explainability (SHAP)
+
+Predictions are explained with TreeSHAP on the deployed Decision Tree, in probability output scale, so that `base value + Σ contributions = predicted class score`. The identity holds to machine precision: the maximum absolute error over 311 class-aware test records (100 per majority class, all 11 `reset-both`) is **3.3 × 10⁻¹⁶** (`reports/explainability/additivity_report.csv`). Global importance is the mean absolute contribution over a seeded sample of 500 test rows (`reports/explainability/global_importance.csv`):
+
+| Feature | Mean absolute SHAP contribution |
+|---|---|
+| Elapsed Time (sec) | 0.3205 |
+| Destination Port | 0.1285 |
+| Packets | 0.0494 |
+| NAT Destination Port | 0.0171 |
+| Bytes Sent | 0.0155 |
+| pkts_received | 0.0015 |
+| Bytes, Source Port, NAT Source Port, Bytes Received, pkts_sent | < 0.0004 |
+
+SHAP agrees with permutation importance on the two dominant fields and confirms the tree's decision path. For the misclassified `reset-both` record, the model assigns `deny` a score of 0.846; the signed contributions show that `deny` is driven by the same duration and port pattern as a normal blocking decision. These are **descriptive** explanations of a fixed model, not causal evidence and not a security verdict; the application repeats this warning next to every explanation.
+
+### Advanced optimisation study (Optuna and XGBoost)
+
+A training-only, time-boxed Bayesian search re-optimised a Random Forest and an XGBoost classifier on the same five grouped folds (`reports/optuna/`). The Decision Tree configuration is kept as the reference; **no test-set score is claimed for the tuned alternatives**.
+
+| Model | CV macro-F1 (mean ± std) | Δ vs reference | Trials | Search time |
+|---|---|---|---|---|
+| Decision Tree (deployed, reference) | 0.84781 ± 0.03785 | — | fixed | — |
+| Random Forest (Optuna TPE) | 0.84794 ± 0.03778 | +0.00013 (+0.013 pp) | 15 | 156 s |
+| XGBoost (Optuna TPE) | 0.84793 ± 0.03776 | +0.00012 (+0.012 pp) | 15 | 146 s |
+
+The best configurations use 50 trees / depth 10 / `sqrt` features (Random Forest) and 100 trees / depth 8 / learning rate 0.145 / subsample 0.747 (XGBoost). All three models have the same mean rare-class recall (0.261) and rare-class precision (1.0) on the folds. The gains are two orders of magnitude smaller than the fold standard deviation (≈ 0.038), so no improvement in generalisation is established. The search is small, selection-biased, and does not replace the pre-registered selection rule; the deployed model is unchanged.
+
+### Computational performance
+
+The deployed pipeline was benchmarked offline on completed log records (`reports/performance/`); no training, tuning, CSV parsing or browser rendering is timed. Each stage uses 10 warm-up calls and 50 measured calls on five deterministic batches (seed 42), with a fresh subprocess per batch size for memory sampling.
+
+| Measurement | Value |
+|---|---|
+| Single-flow median latency, full pipeline (`pipeline_predict`) | 5.23 ms (p95 7.75 ms) |
+| Single-flow median latency, application helper (`app_inference`) | 15.50 ms (p95 25.94 ms) |
+| Maximum pipeline throughput (batch 10,000) | 765,336 flows/s |
+| Maximum application-helper throughput (batch 10,000) | 314,558 flows/s |
+| Classifier only, already preprocessed (batch 10,000) | 13.8 million flows/s |
+| Serialized model | 1.16 MiB |
+| Warm model load (median) | 1.43 ms |
+| Largest sampled inference RSS | 212.56 MiB (process overhead included) |
+
+Batching amortises preprocessing and call overhead: throughput rises from 180 flows/s at batch 1 to 765,336 flows/s at batch 10,000 for the pipeline. These are single-machine, historical-log measurements, not live network throughput, and they exclude SHAP explanation cost.
 
 ### Statistical tests
 
@@ -173,26 +230,36 @@ Main analysis on the 57,170 unique flows (duplicates would violate the independe
 │   └── processed/                      Group-aware train/test split
 ├── docs/
 │   ├── latex/                          Report LaTeX sources and figures
+│   ├── screenshots/                    Current application screenshots
 │   └── Rapport_MiniProject.pdf         Final academic report
 ├── models/
 │   ├── firewall_pipeline.joblib        Fitted preprocessing + classifier pipeline
 │   ├── metadata.json                   Selected model, features, hyperparameters
 │   └── metrics.json                    Test and cross-validation results shown in the app
-├── notebooks/                          01 → 07 (see section 2)
-├── reports/                            CSV outputs; reports/tuning/ = grid searches and final comparison
+├── notebooks/                          01 → 09 (see section 2)
+├── reports/                            CSV outputs; tuning/, explainability/, optuna/, performance/
 ├── src/
 │   ├── app.py                          Streamlit application entry point
 │   ├── inference.py                    Loads the pipeline and predicts
 │   ├── preprocessing.py                ColumnTransformer and feature sets
 │   ├── models.py                       Model definitions and artifact loading
 │   ├── statistical_tests.py            Statistical tests used in the EDA
+│   ├── explainability.py               TreeSHAP engine and additivity checks
+│   ├── validate_explainability.py      Reproducible SHAP validation report
+│   ├── optuna_experiments.py           Optuna/XGBoost training-only studies
+│   ├── benchmarking.py                 Latency, throughput and memory benchmark
+│   ├── ui_explainability.py            SHAP panels for the application
+│   ├── ui_shap_extras.py               Global and per-record SHAP views
+│   ├── ui_performance.py               Computational performance page section
+│   ├── ui_optimization.py              Optuna/XGBoost dashboard section
 │   ├── visualization.py                Plotly figures
 │   └── theme.py                        Application theme
-├── tests/                              Automated tests (pytest)
+├── tests/                              Automated tests (pytest, 156 tests)
 ├── README.md
 ├── README_APP_SETUP_USAGE.md           Application user guide
 ├── requirements.txt                    Full environment (notebooks + app)
-└── requirements-app.txt                Application only
+├── requirements-app.txt                Application only
+└── requirements-optuna.txt             Adds Optuna and XGBoost to requirements.txt
 ```
 
 ## Documentation

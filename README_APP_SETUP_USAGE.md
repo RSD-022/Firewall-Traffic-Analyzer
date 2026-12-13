@@ -45,8 +45,9 @@ Choose one option:
 |---|---|
 | Run everything (dashboard, notebooks, tests) | `python -m pip install -r requirements.txt` |
 | Only run the dashboard | `python -m pip install -r requirements-app.txt` |
+| Replay the Optuna/XGBoost study | `python -m pip install -r requirements-optuna.txt` |
 
-`requirements-app.txt` installs only the 7 packages the dashboard needs (Streamlit, pandas, NumPy, scikit-learn, joblib, Plotly, SciPy). It does not include JupyterLab, matplotlib, seaborn or pytest, so use `requirements.txt` for the notebooks and tests.
+`requirements-app.txt` installs the 11 packages the dashboard needs: Streamlit, pandas, NumPy, scikit-learn, joblib, Plotly, SciPy, cloudpickle, **SHAP**, **Slicer** and **Matplotlib** (used by the SHAP waterfall and force plots). It does not include JupyterLab, seaborn, pytest, Optuna or XGBoost, so use `requirements.txt` for the notebooks, tests and SHAP validation, and `requirements-optuna.txt` (which includes `requirements.txt`) for the optimisation study.
 
 > **Important:** the model in `models/` was trained with scikit-learn **1.9.1**. Check your version with `pip show scikit-learn`, and install 1.9.1 if it differs.
 
@@ -81,10 +82,11 @@ If not, create them by running these notebooks from top to bottom (JupyterLab or
 6. `notebooks/06_final_model_export.ipynb` — final model selection and export of the trained pipeline, `metadata.json` and `metrics.json`
 7. `notebooks/07_statistical_tests.ipynb` — assumption checks, Kruskal–Wallis, Dunn post-hoc, χ² and Spearman tests
 8. `notebooks/08_performance_benchmark.ipynb` — measured computational performance (latency, throughput, memory)
+9. `notebooks/09_optuna_xgboost_evaluation.ipynb` — analysis of the saved Optuna/XGBoost studies (it does not train or export a model)
 
-Validated XAI setup: `src/explainability.py` provides SHAP explanations (TreeExplainer). Install the SHAP dependency from `requirements.txt` before running explanation-dependent code; see the CI SHAP-enabled job for the validated package versions.
+Validated XAI setup: `src/explainability.py` provides SHAP explanations (TreeExplainer) for the deployed Decision Tree. `requirements-app.txt` already pins `shap==0.54.1`; `python -m src.validate_explainability` reproduces `reports/explainability/` and checks the SHAP additivity identity on class-aware test records. The application still predicts normally if SHAP is missing: only the explanation panels are disabled.
 
-Notebook 06 is the final model export; Notebook 03 is a preliminary benchmark only.
+Notebook 06 is the final model export and writes `models/firewall_pipeline.joblib`, `models/metadata.json` and `models/metrics.json`; Notebook 03 is a preliminary benchmark only. Notebooks 08 and 09 are analysis-only and never modify the deployed model.
 
 ### Step 6: Start the dashboard
 Run this from the project's main folder:
@@ -104,9 +106,9 @@ Open each page in the sidebar:
 | Data Quality | Duplicate, conflict and outlier tables |
 | Traffic Analytics | Filters and chart tabs |
 | Statistics | Kruskal-Wallis and Chi-square results |
-| Manual Prediction | A form that returns a predicted action |
-| Batch Prediction | CSV upload and prediction download |
-| Model Performance | Accuracy, macro-F1, confusion matrix |
+| Manual Prediction | A form that returns a predicted action, with a SHAP explanation (waterfall, force plot, feature contributions) |
+| Batch Prediction | CSV upload, prediction download and an optional SHAP explanation for one selected record |
+| Model Performance | Metrics, confusion matrix, global SHAP importance, computational benchmarks and the Optuna/XGBoost comparison |
 | About & FAQ | Project objective, methodology, limitations |
 
 If a page shows a warning instead, see Troubleshooting below.
@@ -115,11 +117,12 @@ If a page shows a warning instead, see Troubleshooting below.
 
 ### Optional: run the automated tests
 ```bash
-python -m pytest -q
+python -m pytest -q        # 156 tests on the current main branch
 ```
+The same two CI workflows run on GitHub: *Firewall Project - Automated Tests* (pytest on Python 3.14) and *Optuna and XGBoost Smoke Test* (one-trial study plus artifact checks).
 
 ### Optional: try the app without the real model
-To test the prediction pages before running Notebook 03, you can use a quick demo model:
+To test the prediction pages before running Notebook 06, you can use a quick demo model:
 
 ```bash
 # 1. Create a demo model (requires data/raw/log2.csv)
@@ -146,7 +149,7 @@ On Windows PowerShell, use `$env:FIREWALL_MODEL_FILE="..."` instead of `export`.
 | Import errors (`No module named ...`) | Activate the virtual environment (Step 2) and run commands from the project's main folder. |
 | "Default dataset not found" | Add `data/raw/log2.csv` (Step 4). |
 | "No trained pipeline found" | Add or generate the files in `models/` (Step 5). |
-| "Metrics unavailable" | `models/metrics.json` is missing. Run Notebook 03. |
+| "Metrics unavailable" | `models/metrics.json` is missing. Run Notebook 06 (final model export), not Notebook 03. |
 | Model fails to load | Run `pip show scikit-learn` and check that the version is 1.9.1. |
 | Port 8501 already in use | Run `python -m streamlit run src/app.py --server.port 8502`. |
 | "Invalid CSV" on Batch Prediction | Use the template from the page. The file must contain every model input column, be under 20 MB, and have at most 100,000 rows. |
@@ -176,9 +179,9 @@ The app opens at **http://localhost:8501**. Use the sidebar to switch between th
 | Data Quality | Inspect duplicates, conflicting labels and outliers |
 | Traffic Analytics | Filter the data and explore distributions, frequencies and correlations |
 | Statistics | View the Kruskal-Wallis and Chi-square test results |
-| Manual Prediction | Classify a single network flow |
-| Batch Prediction | Classify many flows from a CSV file |
-| Model Performance | Review the evaluation of the trained model |
+| Manual Prediction | Classify a single network flow and explain the score with SHAP |
+| Batch Prediction | Classify many flows from a CSV file and explain one selected record |
+| Model Performance | Review the evaluation, global SHAP importance, computational benchmarks and the Optuna/XGBoost comparison |
 | About & FAQ | Read the objective, methodology and limitations |
 
 ### 2. Run the Jupyter notebooks
@@ -204,8 +207,9 @@ Run each notebook **from top to bottom** (Restart & Run All), in this order:
 | `06_final_model_export.ipynb` | Final model selection and export of the trained pipeline |
 | `07_statistical_tests.ipynb` | Assumption checks, Kruskal–Wallis, Dunn post-hoc, χ² and Spearman tests |
 | `08_performance_benchmark.ipynb` | Measured computational performance (latency, throughput, memory) |
+| `09_optuna_xgboost_evaluation.ipynb` | Analysis of the saved Optuna/XGBoost studies (no training, no export) |
 
-Notebook 03 needs the files created by Notebook 02. Model training and tuning can take several minutes. Notebook 06 is the final model export; Notebook 03 is preliminary only.
+Notebook 03 needs the files created by Notebook 02. Model training and tuning can take several minutes. Notebook 06 is the final model export and writes `models/metrics.json`; Notebook 03 is preliminary only.
 
 ### 3. Use the classification functionality
 
@@ -217,6 +221,7 @@ The model predicts one of four firewall actions: `allow`, `deny`, `drop` or `res
 3. Fill in the fields: Source Port, Destination Port, NAT Source Port, NAT Destination Port, Bytes Sent, Bytes Received, Packets sent, Packets received and Elapsed Time. *Bytes* and *Packets* totals are computed automatically.
 4. Click **Predict firewall action**.
 5. Read the predicted action and the bar chart of model scores.
+6. Scroll to **Explainable AI — SHAP** to see the explained action, its score, the reconstruction error, and three views of the same explanation: a waterfall plot, a force plot and the full feature-contribution table. Use these to see which fields pushed the score up or down.
 
 **Many flows (Batch Prediction)**
 1. Open **Batch Prediction**.
@@ -226,8 +231,15 @@ The model predicts one of four firewall actions: `allow`, `deny`, `drop` or `res
 5. Click **Run batch prediction**.
 6. Review the predictions, the distribution chart and, if your file had an `Action` column, the observed vs predicted counts.
 7. Click **Download predictions CSV**.
+8. Optionally, under **Explain one record**, enter a row number and enable **Explain this row with SHAP** to explain a single prediction without recomputing explanations for the whole file.
 
-> Model scores are not calibrated probabilities. For KNN, they are the share of neighbour votes. Predictions describe historical firewall behaviour and are not security decisions.
+**Global explanations and benchmarks (Model Performance)**
+1. Open **Model Performance** and scroll past the evaluation tables.
+2. Under **Global SHAP importance**, click **Compute global SHAP importance** to rank the input fields by their mean absolute contribution over 500 seeded test rows.
+3. Under **Computational Performance**, review single-flow latency, maximum throughput, sampled memory and the benchmark environment, with Latency, Throughput, Memory and Environment tabs.
+4. Under **Optuna and XGBoost comparison**, review the saved training-only studies. The panel is exploratory, is marked as selection-biased, and never replaces the deployed Decision Tree.
+
+> Model scores are not calibrated probabilities. For the deployed Decision Tree they are the class proportions of the training flows that reached the same leaf. Predictions describe historical firewall behaviour and are not security decisions. SHAP contributions explain how the model computes its output; they are not causal findings.
 
 ### 4. Where to find the results
 
@@ -237,6 +249,9 @@ The model predicts one of four firewall actions: `allow`, `deny`, `drop` or `res
 | Model settings and input columns | `models/metadata.json` |
 | Test metrics, confusion matrix, model comparison | `models/metrics.json` (shown on the **Model Performance** page) |
 | Model comparison, feature ablation and classification report tables | `reports/` (`model_comparison.csv`, `feature_ablation.csv`, `classification_report.csv`) |
+| SHAP validation, global importance and local explanations | `reports/explainability/` (`validation_metadata.json`, `global_importance.csv`, `figures/`) |
+| Optuna/XGBoost study and figures | `reports/optuna/` (`comparison.csv`, `best_fold_scores.csv`, `environment.json`, `figures/`) |
+| Computational benchmark and figures | `reports/performance/` (`latency_benchmark.csv`, `throughput_benchmark.csv`, `memory_benchmark.csv`, `figures/`) |
 | Train and test splits | `data/processed/train.csv` and `test.csv` |
 | Batch predictions | `firewall_predictions.csv`, downloaded through your browser (usually your **Downloads** folder) |
 | Filtered traffic data | `filtered_firewall_data.csv`, downloaded from the **Traffic Analytics** data table tab |
